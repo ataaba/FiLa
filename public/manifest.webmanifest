@@ -1,0 +1,11 @@
+{
+  "name": "FiLa",
+  "short_name": "FiLa",
+  "description": "Annuaire des établissements et artisans au Sénégal",
+  "lang": "fr",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#0f6b4f",
+  "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml" }]
+}
