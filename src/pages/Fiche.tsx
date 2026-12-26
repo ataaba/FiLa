@@ -4,6 +4,8 @@ import { estOuvert, getFiche, signalerFiche, HorsLigneError } from '../api/clien
 import type { Fiche as TFiche } from '../types';
 import { contactsPublics, dateFr, jours, lienAppel, lienItineraire, lienWhatsApp, libelleContact, nomCategorie, nomZone, messageErreur } from '../lib/format';
 import Message from '../components/Message';
+import Icon from '../components/Icon';
+import { iconeCategorie } from '../components/FicheCard';
 
 export default function Fiche() {
   const { id = '' } = useParams();
@@ -55,21 +57,27 @@ export default function Fiche() {
 
   return (
     <article className="fiche">
-      <h1>{fiche.nom}</h1>
-      <p className="meta">{fiche.categorieIds.map(nomCategorie).join(' · ')}</p>
-      <p className="badges">
-        <span className={ouvert ? 'badge badge-ok' : 'badge'}>{ouvert ? 'Ouvert maintenant' : 'Fermé maintenant'}</span>
-        {fiche.verifiee ? <span className="badge badge-info">Vérifiée le {dateFr(fiche.dateConfirmation)}</span> : <span className="badge">Non vérifiée</span>}
-      </p>
+      <header className="fiche-entete">
+        <div className="fiche-entete-icone" aria-hidden="true"><Icon nom={iconeCategorie(fiche.categorieIds)} size={30} /></div>
+        <h1>{fiche.nom}</h1>
+        <p className="meta">{fiche.categorieIds.map(nomCategorie).join(' · ')} · {nomZone(fiche.zoneId)}</p>
+        <p className="badges">
+          <span className={ouvert ? 'badge badge-ok' : 'badge badge-sombre'}>
+            <span className={ouvert ? 'point point-vivant' : 'point'} aria-hidden="true" />
+            {ouvert ? 'Ouvert maintenant' : 'Fermé maintenant'}
+          </span>
+          {fiche.verifiee ? <span className="badge badge-info"><Icon nom="check" size={14} /> Vérifiée le {dateFr(fiche.dateConfirmation)}</span> : <span className="badge">Non vérifiée</span>}
+        </p>
+      </header>
 
       {fiche.photos[0] && <img className="photo" src={fiche.photos[0]} alt={fiche.nom} loading="lazy" />}
-      <p>{fiche.description}</p>
+      <p className="description">{fiche.description}</p>
 
       <div className="actions-contact" role="group" aria-label="Contacter">
-        {tel && <a className="btn-principal" href={lienAppel(tel.valeur)}>Appeler</a>}
-        {wa && <a className="btn-secondaire" href={lienWhatsApp(wa.valeur)} target="_blank" rel="noopener noreferrer">WhatsApp</a>}
-        <a className="btn-secondaire" href={lienItineraire(fiche)} target="_blank" rel="noopener noreferrer">Itinéraire</a>
-        <button className="btn-secondaire" onClick={partager}>Partager</button>
+        {tel && <a className="action action-principal" href={lienAppel(tel.valeur)}><Icon nom="phone" size={20} />Appeler</a>}
+        {wa && <a className="action action-chat" href={lienWhatsApp(wa.valeur)} target="_blank" rel="noopener noreferrer"><Icon nom="chat" size={20} />WhatsApp</a>}
+        <a className="action" href={lienItineraire(fiche)} target="_blank" rel="noopener noreferrer"><Icon nom="route" size={20} />Itinéraire</a>
+        <button className="action" onClick={partager}><Icon nom="share" size={20} />Partager</button>
       </div>
 
       {info && <Message type={info.type}>{info.texte}</Message>}
