@@ -17,7 +17,8 @@ npm run dev                   # http://localhost:3333
 ```
 
 Documentation interactive : http://localhost:3333/api/v1/docs (hors production).
-Sans SMTP ni passerelle SMS, les codes et messages s'affichent dans la console.
+Sans SMTP ni passerelle SMS, les codes et messages s'affichent dans la console en développement ; en
+production, on se connecte par mot de passe (voir [exploitation](docs/exploitation.md)).
 
 | Compte de démonstration (code `123456`) | Profil |
 |---|---|
@@ -39,12 +40,12 @@ Sans SMTP ni passerelle SMS, les codes et messages s'affichent dans la console.
 | `npm run typecheck` / `build` | vérification des types / compilation |
 | `npm run charge` | essai de charge de la recherche |
 | `npm run openapi` | rejoue les tests et écrit `docs/openapi.json` |
-| `npm run yobou:webhook -- <URL>` | déclare le webhook chez Yobou Colis |
 | `npm run seed -- --referentiel` | crée les 11 secteurs (utilisable en production) |
 | `npm run super-admin -- <contact>` | premier super administrateur |
 
 ## Documentation
 
+- [Guide pour brancher l'interface](docs/guide-frontend.md)
 - [Architecture, données et droits](docs/architecture.md)
 - [Exploitation : déploiement, sauvegarde, secrets](docs/exploitation.md)
 - [Conformité au cahier des charges, tests et limites](docs/conformite.md)

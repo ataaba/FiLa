@@ -6,29 +6,29 @@
 |---|---|---|
 | 3. Référentiels | Fait | |
 | 4. Utilisateurs et droits | Fait | Permissions par rôle, retirables compte par compte |
-| 5. Annuaire et fiches | Fait | Carte (interface) ; vidéos non recompressées |
+| 5. Annuaire et fiches | Fait | Carte (interface) |
 | 6. Livreurs et demandes | Fait | |
-| 6.3 Yobou Colis | Fait, essayé contre l'API réelle en local | Compte marchand et adresse de production ; expéditeur = FiLa |
+| 6.3 Yobou Colis | Non retenu | Intégration optionnelle, retirée à la demande le 30 décembre 2026 |
 | 7.1–7.2 Espace pro, devis, rendez-vous, avis | Fait | |
-| 7.3 Offres | Fait | Paiement en ligne non géré |
-| 7.4 Notifications | Fait côté application | Aucun fournisseur SMS ni courriel : rien ne part réellement |
+| 7.3 Offres | Fait | Paiement Dexpay à essayer avec de vraies clés de test |
+| 7.4 Notifications | Fait | Sans fournisseur : messages dans l'application seulement ; comptes confirmés à la main par WhatsApp |
 | 8. Collecte et back-office | Fait | |
-| 9. Architecture | Fait en partie | Stockage sur disque, pas encore de stockage d'objets externe |
+| 9. Architecture | Fait | Stockage disque ou S3 |
 | 10.1 API | Fait | |
 | 10.2 Sécurité | Fait | HTTPS par le proxy ; ClamAV à brancher ; relecture juridique |
-| 10.3 Exploitation | Fait en partie | Messages en français uniquement (pas de textes wolof) |
+| 10.3 Exploitation | Fait | Textes wolof à faire relire avant activation |
 | 11. Livrables | Fait en partie | Guides utilisateurs, à écrire avec l'interface |
 
 ## Recette
 
-Tests automatisés sur une base PostGIS réelle : `npm test`, 46 réussis.
+Tests automatisés sur une base PostGIS réelle : `npm test`, 52 réussis.
 
 | Scénario | Vérifié côté API |
 |---|---|
 | Recherche et filtres | oui |
 | Fiche et contact | oui |
 | Livreur | oui |
-| Intégration logistique | oui : service simulé dans les tests, et essai manuel contre l'API Yobou Colis (envoi, nouvel essai, retour de statut) |
+| Intégration logistique | sans objet (option non retenue) |
 | Collecte hors ligne | envoi et nouvel essai ; le brouillon local relève de l'interface |
 | Vérification et modération | oui |
 | Rendez-vous | oui |

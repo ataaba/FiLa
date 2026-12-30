@@ -9,6 +9,8 @@ export const PARAMETRES = {
   'annuaire.masquer_apres_jours': z.number().int().min(0).max(3650),
   // true : un avis attend la modération ; false : publié immédiatement et modérable ensuite.
   'moderation.avis_a_priori': z.boolean(),
+  // true : les comptes qui ont choisi le wolof reçoivent les messages en wolof (après relecture des textes).
+  'messages.wolof': z.boolean(),
 } as const;
 
 export type CleParametre = keyof typeof PARAMETRES;

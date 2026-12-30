@@ -5,8 +5,11 @@ import type { Contexte } from '../app.js';
 import { chiffrer, dechiffrer, exiger, hacherCode, hacherJeton, jetonDe, nouveauCode, nouveauJeton } from '../auth.js';
 import { journaliser, transaction, type Requeteur } from '../db.js';
 import { ROLES_SENSIBLES } from '../droits.js';
-import { conflit, ErreurApi } from '../errors.js';
+import { conflit, ErreurApi, indisponible } from '../errors.js';
+import { lienWhatsapp, peutEnvoyer } from '../integrations/expediteur.js';
+import { hacherMotDePasse, motDePasse, motDePasseJuste } from '../mots-de-passe.js';
 import { VERSION_LEGALE } from '../legal.js';
+import { LANGUES } from '../notifications.js';
 import { contactCompte, securise, texte } from '../schemas.js';
 import { effacer } from '../stockage.js';
 
@@ -18,6 +21,9 @@ const comptes: FastifyPluginAsyncZod<Contexte> = async (app, { db, config, exped
   const schema = { tags: ['auth'], security: securise };
 
   async function envoyerCode(contact: string) {
+    if (!peutEnvoyer(config, contact)) {
+      throw indisponible('L’envoi de codes n’est pas disponible. Connectez-vous avec votre mot de passe, ou demandez un code à l’équipe FiLa.');
+    }
     const code = config.devCode ?? nouveauCode();
     // Au plus un envoi par minute et par contact.
     const r = await db.query(
@@ -50,19 +56,100 @@ const comptes: FastifyPluginAsyncZod<Contexte> = async (app, { db, config, exped
     if (!ok) throw new ErreurApi(401, 'code_incorrect', 'Code de double authentification incorrect.');
   }
 
+  const COMPTE = `SELECT id, nom, contact, role, statut, totp_actif, totp_secret, mot_de_passe, contact_confirme, bloque_jusqu_a,
+      ARRAY(SELECT zone_id FROM utilisateur_zones WHERE utilisateur_id = utilisateurs.id) AS "zonesIds"
+    FROM utilisateurs WHERE (contact = $1 OR contact_secours = $1) AND supprime_le IS NULL`;
+
+  /** Ouvre la session après vérification de l'identité, et de la double authentification si elle est active. */
+  async function ouvrirSession(t: Requeteur, u: Record<string, any>, totp?: string) {
+    if (u.statut !== 'actif') throw new ErreurApi(403, 'compte_suspendu', 'Ce compte est suspendu.');
+    if (u.totp_actif) {
+      if (!totp) throw new ErreurApi(401, 'totp_requis', 'Saisissez aussi le code de votre application d’authentification.');
+      await verifierTotp(t, u.id, u.totp_secret, totp);
+    }
+    const jeton = nouveauJeton();
+    const sensible = ROLES_SENSIBLES.includes(u.role);
+    await t.query(
+      `INSERT INTO sessions (jeton_hash, utilisateur_id, expire_le, renforcee) VALUES ($1, $2, now() + make_interval(hours => $3), $4)`,
+      [hacherJeton(jeton), u.id, sensible ? 8 : 24 * 30, u.totp_actif]);
+    if (sensible) await journaliser(t, u.id, 'connexion', `utilisateurs:${u.id}`);
+    return {
+      jeton,
+      utilisateur: { id: u.id, nom: u.nom, contact: u.contact, role: u.role, zonesIds: u.zonesIds },
+      doubleAuthentificationRequise: sensible && !u.totp_actif && config.totpObligatoire,
+    };
+  }
+  const sessionOuverte = z.object({ jeton: z.string(), utilisateur: profil, doubleAuthentificationRequise: z.boolean() });
+
+  // Inscription sans fournisseur : le compte reste « à confirmer » tant que l'équipe n'a pas reçu le code par WhatsApp.
+  app.post('/auth/register', {
+    config: limite,
+    schema: { tags: ['auth'], body: z.object({ contact: contactCompte, motDePasse, nom: texte(120) }) },
+  }, async (req, reply) => {
+    const { contact, nom } = req.body;
+    const empreinte = await hacherMotDePasse(req.body.motDePasse);
+    const code = nouveauCode();
+    const session = await transaction(db, async (t) => {
+      const cree = (await t.query('SELECT 1 FROM utilisateurs WHERE contact_secours = $1', [contact])).rowCount ? 0 : (await t.query(
+        `INSERT INTO utilisateurs (nom, contact, role, mot_de_passe, contact_confirme, code_confirmation, cgu_version, cgu_acceptees_le)
+         VALUES ($1, $2, 'utilisateur', $3, false, $4, $5, now()) ON CONFLICT DO NOTHING`,
+        [nom, contact, empreinte, code, VERSION_LEGALE])).rowCount;
+      if (!cree) throw conflit('Un compte existe déjà avec ce contact. Connectez-vous, ou demandez un code à l’équipe FiLa.');
+      return ouvrirSession(t, (await t.query(COMPTE, [contact])).rows[0]);
+    });
+    return reply.status(201).send({
+      ...session,
+      confirmation: {
+        code,
+        lienWhatsapp: contact.includes('@') ? null : lienWhatsapp(config.whatsappSupport, `Je confirme mon compte FiLa. Code : ${code}`),
+      },
+    });
+  });
+
+  app.post('/auth/login', {
+    config: limite,
+    schema: { tags: ['auth'], body: z.object({ contact: contactCompte, motDePasse: z.string().max(128), totp: code6.optional() }), response: { 200: sessionOuverte } },
+  }, async (req) => {
+    const u = (await db.query(COMPTE, [req.body.contact])).rows[0];
+    if (u?.bloque_jusqu_a > new Date()) throw new ErreurApi(429, 'compte_bloque', 'Trop d’essais. Réessayez dans 15 minutes.');
+    if (!(await motDePasseJuste(req.body.motDePasse, u?.mot_de_passe))) {
+      if (u) {
+        await db.query(
+          `UPDATE utilisateurs SET echecs_connexion = (echecs_connexion + 1) % 5,
+             bloque_jusqu_a = CASE WHEN echecs_connexion = 4 THEN now() + interval '15 minutes' END WHERE id = $1`, [u.id]);
+      }
+      throw new ErreurApi(401, 'identifiants_incorrects', 'Contact ou mot de passe incorrect.');
+    }
+    await db.query('UPDATE utilisateurs SET echecs_connexion = 0 WHERE id = $1', [u.id]);
+    return transaction(db, (t) => ouvrirSession(t, u, req.body.totp));
+  });
+
+  app.put('/me/password', {
+    config: limite, schema: { ...schema, body: z.object({ actuel: z.string().max(128).optional(), nouveau: motDePasse }) },
+  }, async (req) => {
+    const s = await exiger(db, req);
+    const u = (await db.query('SELECT mot_de_passe FROM utilisateurs WHERE id = $1', [s.id])).rows[0];
+    if (u.mot_de_passe && !(await motDePasseJuste(req.body.actuel ?? '', u.mot_de_passe))) {
+      throw new ErreurApi(401, 'identifiants_incorrects', 'Mot de passe actuel incorrect.');
+    }
+    await db.query('UPDATE utilisateurs SET mot_de_passe = $2 WHERE id = $1', [s.id, await hacherMotDePasse(req.body.nouveau)]);
+    await db.query('DELETE FROM sessions WHERE utilisateur_id = $1 AND jeton_hash <> $2', [s.id, hacherJeton(jetonDe(req)!)]);
+    return { ok: true };
+  });
+
   app.post('/auth/request-code', { config: limite, schema: { tags: ['auth'], body: z.object({ contact: contactCompte }), response: { 200: z.object({ envoye: z.boolean() }) } } },
     async (req) => {
       await envoyerCode(req.body.contact);
       return { envoye: true };
     });
 
-  // Inscription et récupération de compte : prouver la possession du contact (principal ou de secours).
+  // Code reçu par courriel, ou remis par l'équipe : inscription, récupération et choix d'un nouveau mot de passe.
   app.post('/auth/verify', {
     config: limite,
     schema: {
       tags: ['auth'],
-      body: z.object({ contact: contactCompte, code: code6, nom: texte(120).optional(), totp: code6.optional() }),
-      response: { 200: z.object({ jeton: z.string(), utilisateur: profil, doubleAuthentificationRequise: z.boolean() }) },
+      body: z.object({ contact: contactCompte, code: code6, nom: texte(120).optional(), totp: code6.optional(), motDePasse: motDePasse.optional() }),
+      response: { 200: sessionOuverte },
     },
   }, async (req) => {
     const { contact, code, nom, totp } = req.body;
@@ -70,33 +157,24 @@ const comptes: FastifyPluginAsyncZod<Contexte> = async (app, { db, config, exped
       const actif = await db.query('SELECT 1 FROM utilisateurs WHERE (contact = $1 OR contact_secours = $1) AND totp_actif', [contact]);
       if (actif.rowCount && !totp) throw new ErreurApi(401, 'totp_requis', 'Saisissez aussi le code de votre application d’authentification.');
     });
+    const empreinte = req.body.motDePasse ? await hacherMotDePasse(req.body.motDePasse) : null;
     return transaction(db, async (t) => {
-      const lire = () => t.query(
-        `SELECT id, nom, contact, role, statut, totp_actif, totp_secret,
-           ARRAY(SELECT zone_id FROM utilisateur_zones WHERE utilisateur_id = utilisateurs.id) AS "zonesIds"
-         FROM utilisateurs WHERE (contact = $1 OR contact_secours = $1) AND supprime_le IS NULL`, [contact]);
-      let u = (await lire()).rows[0];
+      let u = (await t.query(COMPTE, [contact])).rows[0];
       if (!u) {
         // En créant son compte, la personne accepte la version en vigueur des conditions.
         await t.query(`INSERT INTO utilisateurs (nom, contact, role, cgu_version, cgu_acceptees_le) VALUES ($1, $2, 'utilisateur', $3, now())`,
           [nom ?? 'Nouveau compte', contact, VERSION_LEGALE]);
-        u = (await lire()).rows[0];
+        u = (await t.query(COMPTE, [contact])).rows[0];
       }
-      if (u.statut !== 'actif') throw new ErreurApi(403, 'compte_suspendu', 'Ce compte est suspendu.');
-      if (u.totp_actif) {
-        await verifierTotp(t, u.id, u.totp_secret, totp!);
+      // Qui prouve posséder le contact évince un éventuel usurpateur : son mot de passe et ses sessions tombent.
+      const prisEnMain = !u.contact_confirme && u.contact === contact;
+      if (empreinte || prisEnMain) {
+        await t.query(
+          `UPDATE utilisateurs SET mot_de_passe = $2, contact_confirme = true, code_confirmation = NULL,
+             echecs_connexion = 0, bloque_jusqu_a = NULL WHERE id = $1`, [u.id, empreinte]);
+        await t.query('DELETE FROM sessions WHERE utilisateur_id = $1', [u.id]);
       }
-      const jeton = nouveauJeton();
-      const sensible = ROLES_SENSIBLES.includes(u.role);
-      await t.query(
-        `INSERT INTO sessions (jeton_hash, utilisateur_id, expire_le, renforcee) VALUES ($1, $2, now() + make_interval(hours => $3), $4)`,
-        [hacherJeton(jeton), u.id, sensible ? 8 : 24 * 30, u.totp_actif]);
-      if (sensible) await journaliser(t, u.id, 'connexion', `utilisateurs:${u.id}`);
-      return {
-        jeton,
-        utilisateur: { id: u.id, nom: u.nom, contact: u.contact, role: u.role, zonesIds: u.zonesIds },
-        doubleAuthentificationRequise: sensible && !u.totp_actif && config.totpObligatoire,
-      };
+      return ouvrirSession(t, u, totp);
     });
   });
 
@@ -135,7 +213,7 @@ const comptes: FastifyPluginAsyncZod<Contexte> = async (app, { db, config, exped
 
   app.patch('/me', { schema: { ...schema, tags: ['compte'], body: z.object({
     nom: texte(120).optional(),
-    preferences: z.object({ courriel: z.boolean(), sms: z.boolean(), promotions: z.boolean() }).partial().optional(),
+    preferences: z.object({ courriel: z.boolean(), sms: z.boolean(), promotions: z.boolean(), langue: z.enum(LANGUES) }).partial().optional(),
   }) } }, async (req) => {
     const s = await exiger(db, req);
     return (await db.query(
@@ -169,6 +247,7 @@ const comptes: FastifyPluginAsyncZod<Contexte> = async (app, { db, config, exped
       fiches: await q('SELECT id, nom, statut FROM fiches WHERE responsable_id = $1'),
       demandes: await q('SELECT id, type, fiche_id, statut, contenu, cree_le FROM demandes WHERE demandeur_id = $1'),
       avis: await q('SELECT fiche_id, note, commentaire, statut, cree_le FROM avis WHERE auteur_id = $1'),
+      paiements: await q('SELECT reference, fiche_id, montant_fcfa, statut, cree_le, paye_le FROM paiements WHERE utilisateur_id = $1'),
       favoris: await q('SELECT fiche_id, date FROM favoris WHERE utilisateur_id = $1'),
       signalements: await q('SELECT fiche_id, motif, date FROM signalements WHERE auteur_id = $1'),
       notifications: await q('SELECT titre, corps, cree_le FROM notifications WHERE utilisateur_id = $1'),
@@ -193,12 +272,12 @@ const comptes: FastifyPluginAsyncZod<Contexte> = async (app, { db, config, exped
         `UPDATE fiches SET statut = 'archivee', adresse = NULL, gps = NULL WHERE responsable_id = $1 AND organisation_id IS NULL`,
         'UPDATE fiches SET responsable_id = NULL WHERE responsable_id = $1',
         `UPDATE utilisateurs SET nom = 'Compte supprimé', contact = 'supprime-' || id, contact_secours = NULL, totp_secret = NULL,
-           totp_actif = false, statut = 'suspendu', supprime_le = now() WHERE id = $1`,
+           totp_actif = false, mot_de_passe = NULL, code_confirmation = NULL, statut = 'suspendu', supprime_le = now() WHERE id = $1`,
       ]) await t.query(sql, [s.id]);
       await journaliser(t, s.id, 'supprimer_compte', `utilisateurs:${s.id}`);
       return prives;
     });
-    for (const f of fichiers) await effacer(config.dossierMedias, f.fichier);
+    for (const f of fichiers) await effacer(config, f.fichier);
     return { ok: true };
   });
 };

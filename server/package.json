@@ -16,7 +16,6 @@
     "super-admin": "tsx --env-file-if-exists=.env src/super-admin.ts",
     "test": "tsx --test --test-concurrency=1 test/*.test.ts",
     "openapi": "tsx scripts/openapi.ts",
-    "yobou:webhook": "tsx --env-file-if-exists=.env scripts/yobou-webhook.ts",
     "charge": "tsx scripts/charge.ts"
   },
   "dependencies": {
@@ -25,6 +24,7 @@
     "@fastify/rate-limit": "^11.3.1",
     "@fastify/swagger": "^9.10.0",
     "@fastify/swagger-ui": "^6.1.5",
+    "aws4fetch": "^1.0.20",
     "csv-parse": "^7.0.3",
     "exceljs": "^4.4.0",
     "fastify": "^5.12.10",

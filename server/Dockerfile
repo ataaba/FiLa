@@ -7,7 +7,8 @@ COPY src ./src
 RUN npm run build && npm prune --omit=dev
 
 FROM node:22-slim
-ENV NODE_ENV=production HOST=0.0.0.0 PORT=3333 MEDIA_DIR=/donnees/medias
+ENV NODE_ENV=production HOST=0.0.0.0 PORT=3333 MEDIA_DIR=/donnees/medias FFMPEG_PATH=ffmpeg
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY --from=construction /app/node_modules ./node_modules
 COPY --from=construction /app/dist ./dist

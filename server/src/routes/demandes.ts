@@ -2,9 +2,8 @@ import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import type { Contexte } from '../app.js';
 import { accesFiche, exiger, exigerGestion, gestionnaires, type Session } from '../auth.js';
-import { journaliser, transaction, type Requeteur } from '../db.js';
-import { conflit, indisponible, interdit, introuvable, invalide } from '../errors.js';
-import { transmettre } from '../integrations/yobou.js';
+import { transaction, type Requeteur } from '../db.js';
+import { conflit, interdit, introuvable, invalide } from '../errors.js';
 import { notifier } from '../notifications.js';
 import { droitsFiche, offreInsuffisante } from '../offres.js';
 import { heureSaisie, id, paramsId, securise, texte } from '../schemas.js';
@@ -45,7 +44,7 @@ async function creneauLibre(c: Requeteur, ficheId: string, debut: string) {
   return trouve;
 }
 
-const demandes: FastifyPluginAsyncZod<Contexte> = async (app, { db, config }) => {
+const demandes: FastifyPluginAsyncZod<Contexte> = async (app, { db }) => {
   const schema = { tags: ['demandes'], security: securise };
 
   app.put('/listings/:id/slot-rules', {
@@ -150,9 +149,8 @@ const demandes: FastifyPluginAsyncZod<Contexte> = async (app, { db, config }) =>
       }
       const historique = (await c.query('SELECT statut, message, date FROM demande_evenements WHERE demande_id = $1 ORDER BY id', [d.id])).rows;
       const pieces = (await c.query(`SELECT '/api/v1/media/' || id AS url, mime FROM medias WHERE demande_id = $1`, [d.id])).rows;
-      const transfert = (await c.query('SELECT statut, etat, reference, numero_suivi AS "numeroSuivi", url_suivi AS "urlSuivi" FROM transferts WHERE demande_id = $1', [d.id])).rows[0];
       const { demandeurId, ...reste } = d;
-      return { ...reste, role: demandeurId === s.id ? 'demandeur' : 'prestataire', historique, pieces, transfert };
+      return { ...reste, role: demandeurId === s.id ? 'demandeur' : 'prestataire', historique, pieces };
     });
   });
 
@@ -195,58 +193,5 @@ const demandes: FastifyPluginAsyncZod<Contexte> = async (app, { db, config }) =>
       return { id: d.id, statut: regle[1] };
     });
   });
-
-  /* ---------- Transfert facultatif vers Yobou Colis (6.3) ---------- */
-
-  app.post('/requests/:id/transfer', { schema: { ...schema, tags: ['integrations'], params: paramsId, body: z.object({ consentement: z.literal(true) }) } },
-    async (req) => {
-      const s = await exiger(db, req);
-      if (!config.yobou) throw indisponible('L’intégration Yobou Colis n’est pas activée.');
-      const { d } = await ouvrir(db, s, req.params.id);
-      if (d.demandeurId !== s.id) throw interdit('Seul le demandeur peut autoriser le transfert.');
-      if (d.type !== 'livraison' || ['annulee', 'refusee', 'cloturee'].includes(d.statut)) throw conflit('Cette demande ne peut pas être transférée.');
-      const contenu = d.contenu as {
-        collecte: { adresse: string; zoneId?: string; repere?: string }; destination: { adresse: string; zoneId?: string; repere?: string };
-        destinataire?: { nom: string; telephone: string }; colis: { type: string; dimensions?: string; poidsKg?: number };
-        creneau?: string; instructions?: string; moyenContact: string;
-      };
-      if (!contenu.destinataire) throw invalide('Yobou Colis exige le nom et le téléphone du destinataire : refaites la demande en les indiquant.');
-      const zone = async (zoneId?: string) => zoneId ? (await db.query('SELECT nom FROM zones WHERE id = $1', [zoneId])).rows[0]?.nom as string : undefined;
-
-      // La même référence de commande est envoyée à chaque essai : Yobou Colis ne crée pas de doublon.
-      await db.query('INSERT INTO transferts (demande_id) VALUES ($1) ON CONFLICT DO NOTHING', [d.id]);
-      const lire = async () => (await db.query(
-        `SELECT correlation_id, statut, etat, reference, numero_suivi AS "numeroSuivi", url_suivi AS "urlSuivi" FROM transferts WHERE demande_id = $1`,
-        [d.id])).rows[0];
-      const { correlation_id, ...t } = await lire();
-      if (t.statut === 'transmise') return t;
-      await journaliser(db, s.id, 'transferer', `demandes:${d.id}`);
-      const enlevement = [contenu.collecte.adresse, await zone(contenu.collecte.zoneId), contenu.collecte.repere].filter(Boolean).join(', ');
-      try {
-        const r = await transmettre(config.yobou, {
-          orderReference: `FILA-${correlation_id}`,
-          recipient: {
-            name: contenu.destinataire.nom, phone: contenu.destinataire.telephone.replace(/[^\d+ ]/g, ''),
-            address: contenu.destination.adresse, commune: await zone(contenu.destination.zoneId), landmark: contenu.destination.repere,
-          },
-          // L'expéditeur enregistré est le compte FiLa : le lieu d'enlèvement réel est donné en consigne.
-          instructions: [`ENLÈVEMENT : ${enlevement}`, `Contact : ${contenu.moyenContact}`,
-            contenu.creneau && `Créneau : ${contenu.creneau}`, contenu.instructions].filter(Boolean).join('. ').slice(0, 500),
-          parcels: [{
-            description: [contenu.colis.type, contenu.colis.dimensions].filter(Boolean).join(' ').slice(0, 255),
-            weightKg: contenu.colis.poidsKg && Math.round(contenu.colis.poidsKg * 1000) / 1000,
-          }],
-        });
-        await db.query(
-          `UPDATE transferts SET statut = 'transmise', etat = $2, reference = $3, numero_suivi = $4, url_suivi = $5, erreur = NULL,
-             essais = essais + 1, maj_le = now() WHERE demande_id = $1`, [d.id, r.etat, r.reference, r.numeroSuivi, r.urlSuivi]);
-        return { statut: 'transmise', ...r };
-      } catch (e) {
-        req.log.warn(e);
-        await db.query(`UPDATE transferts SET statut = 'echec', erreur = $2, essais = essais + 1, maj_le = now() WHERE demande_id = $1`,
-          [d.id, String(e).slice(0, 300)]);
-        throw indisponible('Yobou Colis n’a pas accepté la demande. Elle est conservée ; réessayez plus tard.');
-      }
-    });
 };
 export default demandes;
