@@ -41,8 +41,8 @@ const medias: FastifyPluginAsyncZod<Contexte> = async (app, { db, config }) => {
     const revendique = usage === 'preuve' && !!(await db.query(
       `SELECT 1 FROM revendications WHERE fiche_id = $1 AND demandeur_id = $2 AND statut = 'ouverte'`, [req.params.id, s.id])).rowCount;
     if (!agent && !acces && !revendique) throw interdit('Vous ne gérez pas cette fiche.');
-    const prepare = await preparer(await fichierRecu(req, config), usage === 'preuve' ? ['image', 'pdf'] : usage === 'logo' ? ['image'] : ['image', 'video']);
-    const fichier = await enregistrer(config.dossierMedias, prepare.contenu, prepare.extension);
+    const prepare = await preparer(config, await fichierRecu(req, config), usage === 'preuve' ? ['image', 'pdf'] : usage === 'logo' ? ['image'] : ['image', 'video']);
+    const fichier = await enregistrer(config, prepare.contenu, prepare.extension);
     try {
       const cree = await transaction(db, async (c) => {
         await c.query('SELECT 1 FROM fiches WHERE id = $1 FOR UPDATE', [req.params.id]);
@@ -55,7 +55,7 @@ const medias: FastifyPluginAsyncZod<Contexte> = async (app, { db, config }) => {
       });
       return reply.status(201).send({ ...cree, url: `/api/v1/media/${cree.id}` });
     } catch (e) {
-      await effacer(config.dossierMedias, fichier);
+      await effacer(config, fichier);
       throw e;
     }
   });
@@ -67,8 +67,8 @@ const medias: FastifyPluginAsyncZod<Contexte> = async (app, { db, config }) => {
     if (!d) throw introuvable('Demande ouverte');
     const n = (await db.query('SELECT count(*)::int AS n FROM medias WHERE demande_id = $1', [req.params.id])).rows[0].n;
     if (n >= 3) throw conflit('Trois pièces jointes au maximum.');
-    const prepare = await preparer(await fichierRecu(req, config), ['image', 'pdf']);
-    const fichier = await enregistrer(config.dossierMedias, prepare.contenu, prepare.extension);
+    const prepare = await preparer(config, await fichierRecu(req, config), ['image', 'pdf']);
+    const fichier = await enregistrer(config, prepare.contenu, prepare.extension);
     const r = await db.query(
       `INSERT INTO medias (proprietaire_id, demande_id, usage, mime, taille, fichier, statut) VALUES ($1,$2,'piece_jointe',$3,$4,$5,'publie') RETURNING id`,
       [s.id, req.params.id, prepare.mime, prepare.contenu.length, fichier]);
@@ -100,7 +100,7 @@ const medias: FastifyPluginAsyncZod<Contexte> = async (app, { db, config }) => {
     }
     reply.header('content-type', m.mime).header('cache-control', publique ? 'public, max-age=86400' : 'private, no-store');
     if (m.mime === 'application/pdf') reply.header('content-disposition', `attachment; filename="${m.id}.pdf"`);
-    return reply.send(lireFlux(config.dossierMedias, m.fichier));
+    return reply.send(await lireFlux(config, m.fichier));
   });
 
   app.delete('/media/:id', { schema: { tags: ['medias'], security: securise, params: paramsId } }, async (req) => {
@@ -110,7 +110,7 @@ const medias: FastifyPluginAsyncZod<Contexte> = async (app, { db, config }) => {
     if (!autorise) throw introuvable('Fichier');
     await db.query('DELETE FROM medias WHERE id = $1', [req.params.id]);
     if (m.fiche_id) await indexer(db, [m.fiche_id]);
-    await effacer(config.dossierMedias, m.fichier);
+    await effacer(config, m.fichier);
     return { ok: true };
   });
 };

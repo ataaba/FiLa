@@ -1,6 +1,13 @@
 import nodemailer from 'nodemailer';
 import type { Config } from '../config.js';
 
+/** Sans fournisseur en production, rien ne peut partir vers ce contact. En développement : console. */
+export const peutEnvoyer = (config: Config, contact: string) =>
+  !config.production || (contact.includes('@') ? !!config.smtpUrl : !!config.sms);
+
+export const lienWhatsapp = (numero: string, texte: string) =>
+  `https://wa.me/${numero.replace(/\D/g, '')}?text=${encodeURIComponent(texte)}`;
+
 /** Envoie un message à un courriel ou à un numéro de téléphone. */
 export type Expediteur = (contact: string, titre: string, corps: string) => Promise<void>;
 

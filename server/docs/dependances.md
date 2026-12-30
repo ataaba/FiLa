@@ -24,3 +24,6 @@
 | typescript | 7.0.2 | Apache-2.0 | développement |
 
 `sharp` embarque la bibliothèque libvips (LGPL-3.0). Versions imposées (`overrides`) : `unzipper` et `uuid`, pour corriger des failles connues. Liste complète : `package-lock.json`.
+
+Ajouts : `aws4fetch` (MIT), signature des requêtes S3. L'image Docker installe ffmpeg (LGPL/GPL, avec x264 sous GPL) :
+vérifier les obligations de licence si l'image est distribuée à un tiers.

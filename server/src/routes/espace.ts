@@ -130,6 +130,9 @@ const espace: FastifyPluginAsyncZod<Contexte> = async (app, { db, config }) => {
   app.post('/listings/:id/claim', { schema: { ...schema, params: paramsId, body: z.object({ message: z.string().trim().min(5).max(500) }) } },
     async (req, reply) => {
       const s = await exiger(db, req);
+      if (!(await db.query('SELECT 1 FROM utilisateurs WHERE id = $1 AND contact_confirme', [s.id])).rowCount) {
+        throw interdit('Faites d’abord confirmer votre contact auprès de l’équipe FiLa.');
+      }
       const fiche = (await db.query(`SELECT responsable_id FROM fiches WHERE id = $1 AND statut = 'publiee'`, [req.params.id])).rows[0];
       if (!fiche) throw introuvable('Fiche');
       if (fiche.responsable_id) throw conflit('Cette fiche a déjà un responsable.');
@@ -171,8 +174,8 @@ const espace: FastifyPluginAsyncZod<Contexte> = async (app, { db, config }) => {
   }, async (req) => {
     const s = await exiger(db, req);
     await proprietaire(db, req.params.id, s.id);
-    const u = (await db.query(`SELECT id FROM utilisateurs WHERE contact = $1 AND statut = 'actif'`, [req.body.contact])).rows[0];
-    if (!u) throw invalide('Cette personne doit d’abord créer son compte.');
+    const u = (await db.query(`SELECT id FROM utilisateurs WHERE contact = $1 AND statut = 'actif' AND contact_confirme`, [req.body.contact])).rows[0];
+    if (!u) throw invalide('Cette personne doit d’abord créer son compte et le faire confirmer.');
     if (u.id === s.id) throw conflit('Vous ne pouvez pas modifier votre propre droit.');
     await db.query(
       `INSERT INTO membres VALUES ($1,$2,$3) ON CONFLICT (organisation_id, utilisateur_id) DO UPDATE SET droit = $3`,

@@ -22,6 +22,7 @@ import integrations from './routes/integrations.js';
 import livreurs from './routes/livreurs.js';
 import medias from './routes/medias.js';
 import offres from './routes/offres.js';
+import paiements from './routes/paiements.js';
 import referentiels from './routes/referentiels.js';
 import social from './routes/social.js';
 import terrain from './routes/terrain.js';
@@ -96,7 +97,7 @@ export async function creerApp(ctx: Contexte, options: { logger?: boolean } = {}
     return reply.type('text/plain').send(`${lignes.join('\n')}\n`);
   });
 
-  for (const routes of [comptes, referentiels, annuaire, espace, livreurs, demandes, social, medias, offres, terrain, admin, echanges, integrations]) {
+  for (const routes of [comptes, referentiels, annuaire, espace, livreurs, demandes, social, medias, offres, paiements, terrain, admin, echanges, integrations]) {
     await app.register(routes, { prefix: '/api/v1', ...ctx });
   }
   return app;

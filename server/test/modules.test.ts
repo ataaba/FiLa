@@ -1,11 +1,15 @@
 /* Scénarios de recette (cahier des charges, 11) pour les modules ajoutés au socle. */
 import assert from 'node:assert/strict';
+import { createHmac } from 'node:crypto';
+import { createServer } from 'node:http';
 import { createServer as createTcp } from 'node:net';
 import { after, before, describe, it } from 'node:test';
 import ExcelJS from 'exceljs';
 import { Secret, TOTP } from 'otpauth';
 import sharp from 'sharp';
 import { creerSurveillance, entretien, envoyerNotifications } from '../src/taches.js';
+import { notifier } from '../src/notifications.js';
+import { relirePaiements } from '../src/paiements.js';
 import { preparer } from './outils.js';
 
 let m: Awaited<ReturnType<typeof preparer>>;
@@ -374,5 +378,178 @@ describe('sécurité, données personnelles et tâches', () => {
   it('publie un contrat OpenAPI', async () => {
     const r = await appeler('GET', '/docs/json');
     assert.ok(Object.keys(r.corps.paths).length > 90, String(Object.keys(r.corps.paths).length));
+  });
+});
+
+describe('connexion sans fournisseur SMS', () => {
+  const contact = '+221770009900';
+  const motDePasse = 'un-mot-de-passe';
+
+  it('inscrit, limite le compte non confirmé, puis le confirme', async () => {
+    const r = await appeler('POST', '/auth/register', undefined, { contact, motDePasse, nom: 'Khady' });
+    ok(r, 201);
+    assert.match(r.corps.confirmation.lienWhatsapp, /^https:\/\/wa\.me\/221787517272\?text=/);
+    ok(await appeler('POST', '/auth/register', undefined, { contact, motDePasse, nom: 'Autre' }), 409);
+    ok(await appeler('POST', `/listings/${ref.menu}/claim`, r.corps.jeton, { message: 'C’est mon atelier' }), 403);
+    const id = r.corps.utilisateur.id;
+    ok(await appeler('PATCH', `/admin/users/${id}`, admin, { role: 'prestataire' }), 409);
+    const faux = r.corps.confirmation.code === '000000' ? '000001' : '000000';
+    ok(await appeler('POST', `/admin/users/${id}/confirm-contact`, admin, { code: faux }), 400);
+    ok(await appeler('POST', `/admin/users/${id}/confirm-contact`, admin, { code: r.corps.confirmation.code }));
+    ok(await appeler('POST', `/listings/${ref.menu}/claim`, r.corps.jeton, { message: 'C’est mon atelier' }), 201);
+  });
+
+  it('connecte par mot de passe et bloque après cinq échecs', async () => {
+    ok(await appeler('POST', '/auth/login', undefined, { contact, motDePasse }));
+    for (let i = 0; i < 5; i++) ok(await appeler('POST', '/auth/login', undefined, { contact, motDePasse: 'faux-faux' }), 401);
+    ok(await appeler('POST', '/auth/login', undefined, { contact, motDePasse }), 429);
+  });
+
+  it('remet un code d’accès pour choisir un nouveau mot de passe, sans donner les comptes sensibles à l’administrateur', async () => {
+    const id = (await m.db.query('SELECT id FROM utilisateurs WHERE contact = $1', [contact])).rows[0].id;
+    const chef = (await appeler('GET', '/auth/me', superAdmin)).corps.id;
+    ok(await appeler('POST', `/admin/users/${chef}/access-code`, admin), 403);
+    const r = await appeler('POST', `/admin/users/${id}/access-code`, admin);
+    ok(r);
+    assert.match(r.corps.lienWhatsapp, /^https:\/\/wa\.me\/221770009900\?text=/);
+    ok(await appeler('POST', '/auth/verify', undefined, { contact, code: r.corps.code, motDePasse: 'nouveau-secret' }));
+    ok(await appeler('POST', '/auth/login', undefined, { contact, motDePasse }), 401);
+    const s = await appeler('POST', '/auth/login', undefined, { contact, motDePasse: 'nouveau-secret' });
+    ok(await appeler('PUT', '/me/password', s.corps.jeton, { nouveau: 'encore-un-autre' }), 401);
+    ok(await appeler('PUT', '/me/password', s.corps.jeton, { actuel: 'nouveau-secret', nouveau: 'encore-un-autre' }));
+  });
+
+  it('sans fournisseur en production, n’annonce aucun envoi et garde les messages dans l’application', async () => {
+    m.config.production = true;
+    try {
+      ok(await appeler('POST', '/auth/request-code', undefined, { contact: '+221770009901' }), 503);
+      await m.db.query(`INSERT INTO notifications (utilisateur_id, canal, categorie, titre, corps)
+        SELECT id, 'sms', 'transactionnel', 'Essai', 'Essai' FROM utilisateurs WHERE contact = $1`, [contact]);
+      await envoyerNotifications(m.contexte);
+      const r = await m.db.query(`SELECT 1 FROM notifications WHERE titre = 'Essai' AND canal = 'interne' AND statut = 'envoyee'`);
+      assert.equal(r.rowCount, 1);
+    } finally {
+      m.config.production = false;
+    }
+  });
+});
+
+describe('stockage S3, vidéo et wolof', () => {
+  it('enregistre, relit et efface les fichiers sur un service S3', async () => {
+    const objets = new Map<string, Buffer>();
+    const s3 = createServer((req, res) => {
+      assert.match(String(req.headers.authorization), /^AWS4-HMAC-SHA256 /);
+      const morceaux: Buffer[] = [];
+      req.on('data', (d) => morceaux.push(d));
+      req.on('end', () => {
+        if (req.method === 'PUT') objets.set(req.url!, Buffer.concat(morceaux));
+        else if (req.method === 'DELETE') objets.delete(req.url!);
+        const contenu = req.method === 'GET' ? objets.get(req.url!) : undefined;
+        res.writeHead(req.method === 'GET' && !contenu ? 404 : 200).end(contenu);
+      });
+    });
+    await new Promise<void>((pret) => s3.listen(0, '127.0.0.1', pret));
+    m.config.s3 = { url: `http://127.0.0.1:${(s3.address() as { port: number }).port}`, seau: 'fila', cle: 'a', secret: 'b', region: 'us-east-1' };
+    try {
+      const r = await m.televerser(`/listings/${ref.boul}/media?usage=preuve&droitsConfirmes=1`, prestataire, 'a.pdf', Buffer.from('%PDF-1.4 dans S3'));
+      assert.equal(r.statut, 201);
+      assert.equal(objets.size, 1);
+      assert.match((await appeler('GET', `/media/${r.corps.id}`, prestataire)).texte, /dans S3/);
+      ok(await appeler('DELETE', `/media/${r.corps.id}`, prestataire));
+      assert.equal(objets.size, 0);
+    } finally {
+      m.config.s3 = undefined;
+      s3.close();
+    }
+  });
+
+  it('refuse une vidéo si la compression est demandée mais indisponible', async () => {
+    m.config.ffmpeg = 'ffmpeg-absent';
+    const video = Buffer.from('\0\0\0\x18ftypmp42\0\0\0\0mp42isom');
+    const r = await m.televerser(`/listings/${ref.boul}/media?usage=galerie&droitsConfirmes=1`, prestataire, 'v.mp4', video);
+    m.config.ffmpeg = undefined;
+    assert.equal(r.statut, 503);
+  });
+
+  it('envoie les messages en wolof à qui le demande, une fois les textes activés', async () => {
+    ok(await appeler('PATCH', '/me', client2, { preferences: { langue: 'wo' } }));
+    const id = (await appeler('GET', '/auth/me', client2)).corps.id;
+    const dernier = async () => (await m.db.query(`SELECT titre FROM notifications WHERE utilisateur_id = $1 AND canal = 'interne'
+      ORDER BY cree_le DESC LIMIT 1`, [id])).rows[0].titre;
+    await notifier(m.db, id, 'mission');
+    assert.equal(await dernier(), 'Nouvelle mission');
+    ok(await appeler('PUT', '/admin/settings/messages.wolof', superAdmin, { valeur: true }));
+    await notifier(m.db, id, 'mission');
+    assert.equal(await dernier(), 'Liggéey bu bees');
+    ok(await appeler('PUT', '/admin/settings/messages.wolof', superAdmin, { valeur: false }));
+  });
+});
+
+describe('paiement en ligne des offres', () => {
+  const sessions = new Map<string, { reference: string; amount: number; currency: string; status: string; payment_url: string; isSandbox: boolean }>();
+  const dexpay = createServer((req, res) => {
+    assert.equal(req.headers['x-api-secret'], 'sk_test_secret');
+    let brut = '';
+    req.on('data', (d) => (brut += d));
+    req.on('end', () => {
+      const repondre = (statut: number, corps: object) => res.writeHead(statut, { 'content-type': 'application/json' }).end(JSON.stringify(corps));
+      if (req.method === 'POST') {
+        const c = JSON.parse(brut);
+        const s = { reference: c.reference, amount: c.amount, currency: c.currency, status: 'pending', payment_url: `https://pay.test/${c.reference}`, isSandbox: true };
+        sessions.set(c.reference, s);
+        return repondre(201, { data: s });
+      }
+      const s = sessions.get(req.url!.split('/').pop()!);
+      return s ? repondre(200, s) : repondre(404, {});
+    });
+  });
+  const notifierDexpay = (reference: string, secret = 'sk_test_secret') => {
+    const corps = JSON.stringify({ data: { reference } });
+    return m.app.inject({ method: 'POST', url: '/api/v1/webhooks/dexpay', payload: corps,
+      headers: { 'content-type': 'application/json', 'x-webhook-signature': createHmac('sha256', secret).update(corps).digest('hex') } });
+  };
+
+  it('active l’abonnement une seule fois, après vérification chez Dexpay', async () => {
+    await new Promise<void>((pret) => dexpay.listen(0, '127.0.0.1', pret));
+    m.config.dexpay = { url: `http://127.0.0.1:${(dexpay.address() as { port: number }).port}`, cle: 'pk_test', secret: 'sk_test_secret',
+      urlRetour: 'https://fila.test/paiement', urlWebhook: 'https://api.test/api/v1/webhooks/dexpay', fraisAuClient: true };
+    try {
+      const offre = (await appeler('PUT', '/admin/offers', admin, { code: 'payante', nom: 'Payante', prixFcfa: 5000, dureeJours: 30,
+        droits: { medias: 20, catalogue: 50, etablissements: 3, statistiques: true, rendezVous: true, sponsorise: false } })).corps.id;
+      const corps = { ficheId: ref.boul, offreId: offre };
+      ok(await appeler('POST', '/me/subscriptions/checkout', client2, corps), 403);
+      const r = await appeler('POST', '/me/subscriptions/checkout', prestataire, corps);
+      ok(r, 201);
+      assert.equal((await appeler('POST', '/me/subscriptions/checkout', prestataire, corps)).corps.reference, r.corps.reference);
+      const reference = r.corps.reference as string;
+      const statut = async () => (await appeler('GET', `/me/payments/${reference}`, prestataire)).corps.statut;
+      const fin = async () => (await m.db.query(`SELECT fin - current_date AS jours FROM abonnements WHERE fiche_id = $1 AND offre_id = $2 AND statut = 'actif'`,
+        [ref.boul, offre])).rows[0]?.jours;
+
+      // Une notification ne suffit pas : Dexpay dit encore « en attente ».
+      assert.equal((await notifierDexpay(reference)).statusCode, 200);
+      assert.equal(await statut(), 'en_attente');
+      sessions.get(reference)!.status = 'completed';
+      assert.equal((await notifierDexpay(reference, 'mauvais')).statusCode, 401);
+      sessions.get(reference)!.amount = 100;
+      await notifierDexpay(reference);
+      assert.equal(await fin(), undefined);
+      sessions.get(reference)!.amount = 5000;
+      await notifierDexpay(reference);
+      await notifierDexpay(reference);
+      assert.equal(await statut(), 'paye');
+      assert.equal(await fin(), 30);
+      ok(await appeler('GET', `/me/payments/${reference}`, client2), 404);
+
+      // Un second paiement de la même offre prolonge ; la relecture périodique suffit sans notification.
+      const r2 = (await appeler('POST', '/me/subscriptions/checkout', prestataire, corps)).corps.reference;
+      sessions.get(r2)!.status = 'completed';
+      await relirePaiements(m.contexte);
+      assert.equal(await fin(), 60);
+      assert.equal((await appeler('GET', '/admin/payments', admin)).corps.length, 2);
+    } finally {
+      m.config.dexpay = undefined;
+      dexpay.close();
+    }
   });
 });

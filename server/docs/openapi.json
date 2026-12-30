@@ -47,6 +47,264 @@
         }
       }
     },
+    "/api/v1/auth/register": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "contact": {
+                    "type": "string",
+                    "minLength": 5,
+                    "maxLength": 200
+                  },
+                  "motDePasse": {
+                    "type": "string",
+                    "minLength": 8,
+                    "maxLength": 128
+                  },
+                  "nom": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120
+                  }
+                },
+                "required": [
+                  "contact",
+                  "motDePasse",
+                  "nom"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Réponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "jeton": {
+                      "type": "string"
+                    },
+                    "utilisateur": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "nom": {
+                          "type": "string"
+                        },
+                        "contact": {
+                          "type": "string"
+                        },
+                        "role": {
+                          "type": "string"
+                        },
+                        "zonesIds": {
+                          "type": "array",
+                          "items": {}
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "nom",
+                        "contact",
+                        "role",
+                        "zonesIds"
+                      ]
+                    },
+                    "doubleAuthentificationRequise": {
+                      "type": "boolean"
+                    },
+                    "confirmation": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "lienWhatsapp": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "lienWhatsapp"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "jeton",
+                    "utilisateur",
+                    "doubleAuthentificationRequise",
+                    "confirmation"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/login": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "contact": {
+                    "type": "string",
+                    "minLength": 5,
+                    "maxLength": 200
+                  },
+                  "motDePasse": {
+                    "type": "string",
+                    "maxLength": 128
+                  },
+                  "totp": {
+                    "type": "string",
+                    "pattern": "^\\d{6}$"
+                  }
+                },
+                "required": [
+                  "contact",
+                  "motDePasse"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "jeton": {
+                      "type": "string"
+                    },
+                    "utilisateur": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "nom": {
+                          "type": "string"
+                        },
+                        "contact": {
+                          "type": "string"
+                        },
+                        "role": {
+                          "type": "string"
+                        },
+                        "zonesIds": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "nom",
+                        "contact",
+                        "role",
+                        "zonesIds"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "doubleAuthentificationRequise": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "jeton",
+                    "utilisateur",
+                    "doubleAuthentificationRequise"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/password": {
+      "put": {
+        "tags": [
+          "auth"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "actuel": {
+                    "type": "string",
+                    "maxLength": 128
+                  },
+                  "nouveau": {
+                    "type": "string",
+                    "minLength": 8,
+                    "maxLength": 128
+                  }
+                },
+                "required": [
+                  "nouveau"
+                ]
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "jeton": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Réponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/auth/request-code": {
       "post": {
         "tags": [
@@ -124,6 +382,11 @@
                   "totp": {
                     "type": "string",
                     "pattern": "^\\d{6}$"
+                  },
+                  "motDePasse": {
+                    "type": "string",
+                    "minLength": 8,
+                    "maxLength": 128
                   }
                 },
                 "required": [
@@ -392,6 +655,13 @@
                       },
                       "promotions": {
                         "type": "boolean"
+                      },
+                      "langue": {
+                        "type": "string",
+                        "enum": [
+                          "fr",
+                          "wo"
+                        ]
                       }
                     }
                   }
@@ -421,6 +691,9 @@
                       "properties": {
                         "sms": {
                           "type": "boolean"
+                        },
+                        "langue": {
+                          "type": "string"
                         },
                         "courriel": {
                           "type": "boolean"
@@ -803,6 +1076,10 @@
                         ]
                       }
                     },
+                    "paiements": {
+                      "type": "array",
+                      "items": {}
+                    },
                     "favoris": {
                       "type": "array",
                       "items": {
@@ -857,6 +1134,7 @@
                     "fiches",
                     "demandes",
                     "avis",
+                    "paiements",
                     "favoris",
                     "signalements",
                     "notifications"
@@ -7971,6 +8249,285 @@
         }
       }
     },
+    "/api/v1/me/subscriptions/checkout": {
+      "post": {
+        "tags": [
+          "paiements"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "ficheId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "offreId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  }
+                },
+                "required": [
+                  "ficheId",
+                  "offreId"
+                ]
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "jeton": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Réponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "reference": {
+                      "type": "string"
+                    },
+                    "url": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "reference",
+                    "url"
+                  ]
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Réponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "reference": {
+                      "type": "string"
+                    },
+                    "url": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "reference",
+                    "url"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/payments/{reference}": {
+      "get": {
+        "tags": [
+          "paiements"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 60
+            },
+            "in": "path",
+            "name": "reference",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "jeton": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Réponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "reference": {
+                      "type": "string"
+                    },
+                    "ficheId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "ficheNom": {
+                      "type": "string"
+                    },
+                    "offre": {
+                      "type": "string"
+                    },
+                    "montantFcfa": {
+                      "type": "integer"
+                    },
+                    "statut": {
+                      "type": "string"
+                    },
+                    "sandbox": {
+                      "type": "boolean"
+                    },
+                    "anomalie": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "creeLe": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "payeLe": {
+                      "type": "string",
+                      "format": "date-time",
+                      "nullable": true
+                    }
+                  },
+                  "required": [
+                    "reference",
+                    "ficheId",
+                    "ficheNom",
+                    "offre",
+                    "montantFcfa",
+                    "statut",
+                    "sandbox",
+                    "anomalie",
+                    "creeLe",
+                    "payeLe"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/payments": {
+      "get": {
+        "tags": [
+          "paiements"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "default": 1,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10000
+            },
+            "in": "query",
+            "name": "page",
+            "required": false
+          },
+          {
+            "schema": {
+              "default": 10,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50
+            },
+            "in": "query",
+            "name": "parPage",
+            "required": false
+          }
+        ],
+        "security": [
+          {
+            "jeton": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Réponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "reference": {
+                        "type": "string"
+                      },
+                      "ficheId": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "ficheNom": {
+                        "type": "string"
+                      },
+                      "offre": {
+                        "type": "string"
+                      },
+                      "montantFcfa": {
+                        "type": "integer"
+                      },
+                      "statut": {
+                        "type": "string"
+                      },
+                      "sandbox": {
+                        "type": "boolean"
+                      },
+                      "anomalie": {
+                        "type": "string",
+                        "nullable": true
+                      },
+                      "creeLe": {
+                        "type": "string",
+                        "format": "date-time"
+                      },
+                      "payeLe": {
+                        "type": "string",
+                        "format": "date-time"
+                      }
+                    },
+                    "required": [
+                      "reference",
+                      "ficheId",
+                      "ficheNom",
+                      "offre",
+                      "montantFcfa",
+                      "statut",
+                      "sandbox",
+                      "anomalie",
+                      "creeLe",
+                      "payeLe"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/webhooks/dexpay": {
+      "post": {
+        "tags": [
+          "paiements"
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response"
+          }
+        }
+      }
+    },
     "/api/v1/collections": {
       "post": {
         "tags": [
@@ -10160,6 +10717,9 @@
                         "type": "array",
                         "items": {}
                       },
+                      "contactConfirme": {
+                        "type": "boolean"
+                      },
                       "zonesIds": {
                         "type": "array",
                         "items": {
@@ -10176,6 +10736,7 @@
                       "statut",
                       "totpActif",
                       "permissionsRetirees",
+                      "contactConfirme",
                       "zonesIds"
                     ]
                   }
@@ -10266,6 +10827,9 @@
                       "type": "array",
                       "items": {}
                     },
+                    "contactConfirme": {
+                      "type": "boolean"
+                    },
                     "zonesIds": {
                       "type": "array",
                       "items": {}
@@ -10279,6 +10843,7 @@
                     "statut",
                     "totpActif",
                     "permissionsRetirees",
+                    "contactConfirme",
                     "zonesIds"
                   ]
                 }
@@ -10397,6 +10962,121 @@
         }
       }
     },
+    "/api/v1/admin/users/{id}/confirm-contact": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "pattern": "^\\d{6}$"
+                  }
+                },
+                "required": [
+                  "code"
+                ]
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "jeton": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Réponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/users/{id}/access-code": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "jeton": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Réponse",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "contact": {
+                      "type": "string"
+                    },
+                    "lienWhatsapp": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "contact",
+                    "lienWhatsapp"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/templates": {
       "get": {
         "tags": [
@@ -10481,14 +11161,23 @@
               "type": "string",
               "enum": [
                 "fiche_decision",
+                "fiche_decision.wo",
                 "demande_recue",
+                "demande_recue.wo",
                 "demande_maj",
+                "demande_maj.wo",
                 "avis_publie",
+                "avis_publie.wo",
                 "moderation",
+                "moderation.wo",
                 "relance",
+                "relance.wo",
                 "abonnement",
+                "abonnement.wo",
                 "mission",
-                "annonce"
+                "mission.wo",
+                "annonce",
+                "annonce.wo"
               ]
             },
             "in": "path",
@@ -10651,7 +11340,8 @@
               "enum": [
                 "fiches.confirmation_jours",
                 "annuaire.masquer_apres_jours",
-                "moderation.avis_a_priori"
+                "moderation.avis_a_priori",
+                "messages.wolof"
               ]
             },
             "in": "path",

@@ -29,7 +29,7 @@ messages toutes les 15 s, entretien quotidien.
 | Modération | `signalements`, `recours`, `revendications`, `decisions` |
 | Terrain | `collectes`, `missions`, `utilisateur_zones` |
 | Offres | `offres`, `abonnements`, `promotions`, `prospects` |
-| Réglages | `parametres` : `fiches.confirmation_jours`, `annuaire.masquer_apres_jours`, `moderation.avis_a_priori` |
+| Réglages | `parametres` : `fiches.confirmation_jours`, `annuaire.masquer_apres_jours`, `moderation.avis_a_priori`, `messages.wolof` |
 | Exploitation | `notifications`, `modeles_messages`, `parametres`, `journal`, `evenements`, `recherches_vides`, `imports` |
 
 ## Droits
@@ -62,5 +62,11 @@ validation. Une fiche fusionnée redirige vers la fiche conservée : le lien par
 
 - **SMS** : `POST SMS_URL` `{ to, message }` avec jeton porteur.
 - **Courriel** : SMTP.
+- **Dexpay** (paiement des offres) : `POST /me/subscriptions/checkout` rend un lien ; Dexpay prévient sur
+  `POST /api/v1/webhooks/dexpay`. Le statut est toujours **relu chez Dexpay** (aussi toutes les 5 minutes), comparé au
+  montant attendu, et l'abonnement n'est activé qu'une fois. Table `paiements`.
 - **Géocodage** : service compatible Nominatim (`GEOCODE_URL`) ; respecter ses conditions d'usage.
-- **Stockage** : disque local (`src/stockage.ts`, trois fonctions à remplacer pour un service S3).
+- **Stockage** : disque local, ou service compatible S3 si `S3_ENDPOINT` est défini (`src/stockage.ts`).
+- **Vidéos** : réencodées par ffmpeg (H.264, 1280 px, 2 minutes au plus, métadonnées retirées) si `FFMPEG_PATH` est défini.
+- **Langues** : notifications en français, ou en wolof pour les comptes qui le choisissent (`preferences.langue`)
+  une fois le paramètre `messages.wolof` activé. Les erreurs de l'API portent un `code` que l'interface traduit.

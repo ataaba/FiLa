@@ -1,11 +1,12 @@
 import type { Contexte } from './app.js';
 import { gestionnaires } from './auth.js';
+import { peutEnvoyer } from './integrations/expediteur.js';
 import { notifier } from './notifications.js';
 import { lireParametre } from './parametres.js';
 import { effacer } from './stockage.js';
 
 /** Envoie les messages en file. Trois essais au plus. */
-export async function envoyerNotifications({ db, expedier }: Contexte): Promise<number> {
+export async function envoyerNotifications({ db, config, expedier }: Contexte): Promise<number> {
   const c = await db.connect();
   let envoyees = 0;
   try {
@@ -14,6 +15,11 @@ export async function envoyerNotifications({ db, expedier }: Contexte): Promise<
       `SELECT n.id, n.titre, n.corps, u.contact FROM notifications n JOIN utilisateurs u ON u.id = n.utilisateur_id
        WHERE n.statut = 'en_attente' ORDER BY n.cree_le LIMIT 50 FOR UPDATE OF n SKIP LOCKED`);
     for (const n of rows) {
+      // Sans fournisseur, le message reste consultable dans l'application.
+      if (!peutEnvoyer(config, n.contact)) {
+        await c.query(`UPDATE notifications SET canal = 'interne', statut = 'envoyee' WHERE id = $1`, [n.id]);
+        continue;
+      }
       try {
         await expedier(n.contact, n.titre, n.corps);
         await c.query(`UPDATE notifications SET statut = 'envoyee' WHERE id = $1`, [n.id]);
@@ -51,7 +57,7 @@ export async function entretien({ db, config }: Contexte) {
   const justificatifs = (await db.query(
     `DELETE FROM medias m WHERE m.usage = 'preuve' AND m.cree_le < now() - interval '12 months'
        AND NOT EXISTS (SELECT 1 FROM revendications r WHERE r.fiche_id = m.fiche_id AND r.statut = 'ouverte') RETURNING fichier`)).rows;
-  for (const j of justificatifs) await effacer(config.dossierMedias, j.fichier);
+  for (const j of justificatifs) await effacer(config, j.fichier);
 
   const jours = await lireParametre(db, 'fiches.confirmation_jours', config.confirmationJours);
   const fiches = async (sql: string, params: unknown[] = []) => (await db.query(sql, params)).rows as { id: string; nom: string }[];

@@ -2,12 +2,12 @@ import type { FastifyRequest } from 'fastify';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import type { Contexte } from '../app.js';
-import { exiger, gestionnaires, permettre } from '../auth.js';
+import { exiger, permettre } from '../auth.js';
 import { journaliser, transaction } from '../db.js';
 import type { Permission } from '../droits.js';
 import { conflit, introuvable, invalide } from '../errors.js';
-import { notifier } from '../notifications.js';
 import { droitsFiche, offreInsuffisante } from '../offres.js';
+import { activerAbonnement } from '../paiements.js';
 import { id, paramsId, securise, texte } from '../schemas.js';
 
 const droits = z.object({
@@ -38,19 +38,15 @@ const offres: FastifyPluginAsyncZod<Contexte> = async (app, { db, config }) => {
     return r.rows[0];
   });
 
-  // Activation après accord commercial. Le paiement en ligne n'est pas géré.
+  // Activation après accord commercial (règlement hors ligne). Le paiement en ligne est dans paiements.ts.
   app.post('/admin/subscriptions', { schema: { ...schema(), body: z.object({ ficheId: id, offreId: id }) } }, async (req, reply) => {
     const s = await droit(req, 'offres');
     const { ficheId, offreId } = req.body;
     const creee = await transaction(db, async (c) => {
-      const f = (await c.query('SELECT nom FROM fiches WHERE id = $1 FOR UPDATE', [ficheId])).rows[0];
-      const o = (await c.query('SELECT duree_jours FROM offres WHERE id = $1 AND actif', [offreId])).rows[0];
-      if (!f || !o) throw introuvable('Fiche ou offre');
-      await c.query(`UPDATE abonnements SET statut = 'expire' WHERE fiche_id = $1 AND statut <> 'expire'`, [ficheId]);
-      const a = (await c.query(
-        `INSERT INTO abonnements (fiche_id, offre_id, fin) VALUES ($1,$2, current_date + $3::int) RETURNING id, statut, debut::text, fin::text`,
-        [ficheId, offreId, o.duree_jours])).rows[0];
-      await notifier(c, await gestionnaires(c, ficheId), 'abonnement', { nom: f.nom, etat: 'il est actif' });
+      if (!(await c.query('SELECT 1 FROM fiches f, offres o WHERE f.id = $1 AND o.id = $2 AND o.actif', [ficheId, offreId])).rowCount) {
+        throw introuvable('Fiche ou offre');
+      }
+      const a = await activerAbonnement(c, ficheId, offreId);
       await journaliser(c, s.id, 'abonner', `fiches:${ficheId}`);
       return a;
     });

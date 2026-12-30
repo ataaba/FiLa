@@ -17,7 +17,8 @@ npm run dev                   # http://localhost:3333
 ```
 
 Documentation interactive : http://localhost:3333/api/v1/docs (hors production).
-Sans SMTP ni passerelle SMS, les codes et messages s'affichent dans la console.
+Sans SMTP ni passerelle SMS, les codes et messages s'affichent dans la console en développement ; en
+production, on se connecte par mot de passe (voir [exploitation](docs/exploitation.md)).
 
 | Compte de démonstration (code `123456`) | Profil |
 |---|---|
@@ -44,6 +45,7 @@ Sans SMTP ni passerelle SMS, les codes et messages s'affichent dans la console.
 
 ## Documentation
 
+- [Guide pour brancher l'interface](docs/guide-frontend.md)
 - [Architecture, données et droits](docs/architecture.md)
 - [Exploitation : déploiement, sauvegarde, secrets](docs/exploitation.md)
 - [Conformité au cahier des charges, tests et limites](docs/conformite.md)
