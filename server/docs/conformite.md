@@ -8,7 +8,7 @@
 | 4. Utilisateurs et droits | Fait | Permissions par rôle, retirables compte par compte |
 | 5. Annuaire et fiches | Fait | Carte (interface) ; vidéos non recompressées |
 | 6. Livreurs et demandes | Fait | |
-| 6.3 Yobou Colis | Fait, essayé contre l'API réelle en local | Compte marchand et adresse de production ; expéditeur = FiLa |
+| 6.3 Yobou Colis | Non retenu | Intégration optionnelle, retirée à la demande le 30 décembre 2026 |
 | 7.1–7.2 Espace pro, devis, rendez-vous, avis | Fait | |
 | 7.3 Offres | Fait | Paiement en ligne non géré |
 | 7.4 Notifications | Fait côté application | Aucun fournisseur SMS ni courriel : rien ne part réellement |
@@ -28,7 +28,7 @@ Tests automatisés sur une base PostGIS réelle : `npm test`, 46 réussis.
 | Recherche et filtres | oui |
 | Fiche et contact | oui |
 | Livreur | oui |
-| Intégration logistique | oui : service simulé dans les tests, et essai manuel contre l'API Yobou Colis (envoi, nouvel essai, retour de statut) |
+| Intégration logistique | sans objet (option non retenue) |
 | Collecte hors ligne | envoi et nouvel essai ; le brouillon local relève de l'interface |
 | Vérification et modération | oui |
 | Rendez-vous | oui |

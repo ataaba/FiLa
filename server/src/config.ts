@@ -14,7 +14,6 @@ export interface Config {
   smtpUrl?: string;
   courrielExpediteur: string;
   sms?: { url: string; jeton: string };
-  yobou?: { url: string; entreprise: string; courriel: string; motDePasse: string; secretWebhook?: string; urlSuivi?: string; agenceDepart?: string };
   antivirus?: { hote: string; port: number };
   alerteCourriel?: string;
   contact: { courriel?: string; telephone?: string; adresse?: string };
@@ -29,9 +28,6 @@ export function chargerConfig(env: NodeJS.ProcessEnv = process.env): Config {
   if (!authSecret) throw new Error('AUTH_SECRET est obligatoire.');
   if (production && authSecret.length < 32) throw new Error('AUTH_SECRET : 32 caractères minimum en production.');
   if (production && env.AUTH_DEV_CODE) throw new Error('AUTH_DEV_CODE est interdit en production.');
-  if (env.YOBOU_URL && (!env.YOBOU_TENANT || !env.YOBOU_EMAIL || !env.YOBOU_PASSWORD)) {
-    throw new Error('Yobou Colis : YOBOU_TENANT, YOBOU_EMAIL et YOBOU_PASSWORD sont obligatoires avec YOBOU_URL.');
-  }
   return {
     production,
     port: Number(env.PORT ?? 3333),
@@ -48,11 +44,6 @@ export function chargerConfig(env: NodeJS.ProcessEnv = process.env): Config {
     smtpUrl: env.SMTP_URL || undefined,
     courrielExpediteur: env.MAIL_FROM ?? 'FiLa <ne-pas-repondre@fila.example>',
     sms: env.SMS_URL ? { url: env.SMS_URL, jeton: env.SMS_TOKEN ?? '' } : undefined,
-    yobou: env.YOBOU_URL ? {
-      url: env.YOBOU_URL, entreprise: env.YOBOU_TENANT!, courriel: env.YOBOU_EMAIL!, motDePasse: env.YOBOU_PASSWORD!,
-      secretWebhook: env.YOBOU_WEBHOOK_SECRET || undefined, urlSuivi: env.YOBOU_TRACKING_URL || undefined,
-      agenceDepart: env.YOBOU_ORIGIN_AGENCY || undefined,
-    } : undefined,
     antivirus: env.CLAMAV_HOST ? { hote: env.CLAMAV_HOST, port: Number(env.CLAMAV_PORT ?? 3310) } : undefined,
     alerteCourriel: env.ALERT_EMAIL || undefined,
     contact: { courriel: env.CONTACT_EMAIL || undefined, telephone: env.CONTACT_PHONE || undefined, adresse: env.CONTACT_ADDRESS || undefined },

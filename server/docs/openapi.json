@@ -6006,33 +6006,6 @@
                     "pieces": {
                       "type": "array",
                       "items": {}
-                    },
-                    "transfert": {
-                      "type": "object",
-                      "properties": {
-                        "statut": {
-                          "type": "string"
-                        },
-                        "etat": {
-                          "type": "string"
-                        },
-                        "reference": {
-                          "type": "string"
-                        },
-                        "numeroSuivi": {
-                          "type": "string"
-                        },
-                        "urlSuivi": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "statut",
-                        "etat",
-                        "reference",
-                        "numeroSuivi",
-                        "urlSuivi"
-                      ]
                     }
                   },
                   "required": [
@@ -6139,87 +6112,6 @@
                   "required": [
                     "id",
                     "statut"
-                  ]
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/requests/{id}/transfer": {
-      "post": {
-        "tags": [
-          "integrations"
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "consentement": {
-                    "type": "boolean",
-                    "enum": [
-                      true
-                    ]
-                  }
-                },
-                "required": [
-                  "consentement"
-                ]
-              }
-            }
-          }
-        },
-        "parameters": [
-          {
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-            },
-            "in": "path",
-            "name": "id",
-            "required": true
-          }
-        ],
-        "security": [
-          {
-            "jeton": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Réponse",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "statut": {
-                      "type": "string"
-                    },
-                    "reference": {
-                      "type": "string"
-                    },
-                    "numeroSuivi": {
-                      "type": "string"
-                    },
-                    "etat": {
-                      "type": "string"
-                    },
-                    "urlSuivi": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "statut",
-                    "reference",
-                    "numeroSuivi",
-                    "etat",
-                    "urlSuivi"
                   ]
                 }
               }
@@ -11388,18 +11280,6 @@
                 }
               }
             }
-          }
-        }
-      }
-    },
-    "/api/v1/webhooks/yobou": {
-      "post": {
-        "tags": [
-          "integrations"
-        ],
-        "responses": {
-          "200": {
-            "description": "Default Response"
           }
         }
       }

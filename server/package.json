@@ -16,7 +16,6 @@
     "super-admin": "tsx --env-file-if-exists=.env src/super-admin.ts",
     "test": "tsx --test --test-concurrency=1 test/*.test.ts",
     "openapi": "tsx scripts/openapi.ts",
-    "yobou:webhook": "tsx --env-file-if-exists=.env scripts/yobou-webhook.ts",
     "charge": "tsx scripts/charge.ts"
   },
   "dependencies": {

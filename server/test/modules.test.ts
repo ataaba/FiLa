@@ -1,7 +1,5 @@
 /* Scénarios de recette (cahier des charges, 11) pour les modules ajoutés au socle. */
 import assert from 'node:assert/strict';
-import { createHmac } from 'node:crypto';
-import { createServer } from 'node:http';
 import { createServer as createTcp } from 'node:net';
 import { after, before, describe, it } from 'node:test';
 import ExcelJS from 'exceljs';
@@ -15,31 +13,8 @@ let ref: typeof m.ref, appeler: typeof m.appeler, connecter: typeof m.connecter;
 let prestataire: string, agent: string, admin: string, superAdmin: string, moderateur: string, superviseur: string,
   commercial: string, livreur: string, client: string, client2: string;
 
-// Faux Yobou Colis, conforme à son API réelle. Le premier envoi « aboutit » mais la réponse se perd.
-const recus: { orderReference: string; instructions: string; recipient: { name: string } }[] = [];
-let connexions = 0;
-const yobou = createServer((req, res) => {
-  let brut = '';
-  req.on('data', (d) => (brut += d));
-  req.on('end', () => {
-    const repondre = (statut: number, corps: object) => res.writeHead(statut, { 'content-type': 'application/json' }).end(JSON.stringify(corps));
-    if (req.url === '/auth/login') return repondre(200, { accessToken: `jeton-${++connexions}` });
-    assert.equal(req.url, '/portal/shipments');
-    assert.match(String(req.headers.authorization), /^Bearer jeton-/);
-    recus.push(JSON.parse(brut));
-    const expedition = { reference: 'EXP-1', parcels: [{ trackingNumber: 'YB-123', publicToken: 'abc', status: 'REGISTERED' }] };
-    if (recus.length === 1) return repondre(500, {});
-    return repondre(409, { message: 'Commande déjà expédiée : EXP-1', shipment: expedition });
-  });
-});
-
 before(async () => {
-  await new Promise<void>((ok) => yobou.listen(0, '127.0.0.1', ok));
-  const { port } = yobou.address() as { port: number };
-  m = await preparer('fila_test_modules', {
-    YOBOU_URL: `http://127.0.0.1:${port}`, YOBOU_TENANT: 'demo-express', YOBOU_EMAIL: 'fila@fila.example', YOBOU_PASSWORD: 'mot-de-passe',
-    YOBOU_WEBHOOK_SECRET: 'secret-webhook', YOBOU_TRACKING_URL: 'https://suivi.example/suivi',
-  });
+  m = await preparer('fila_test_modules');
   ({ ref, appeler, connecter } = m);
   [prestataire, agent, admin, superAdmin, moderateur, superviseur, commercial, livreur, client, client2] = await Promise.all([
     '+221770000001', '+221770000002', 'admin@fila.example', 'super@fila.example', 'moderation@fila.example',
@@ -47,7 +22,6 @@ before(async () => {
   ].map((c) => connecter(c)));
 });
 after(async () => {
-  yobou.close();
   await m?.fermer();
 });
 
@@ -82,7 +56,7 @@ describe('confidentialité du livreur', () => {
   });
 });
 
-describe('demande de livraison et Yobou Colis', () => {
+describe('demande de livraison', () => {
   let demande: string;
   const corps = () => ({
     type: 'livraison', ficheId: ref.livreur, cleClient: 'form-000001', moyenContact: '+221 77 000 00 06',
@@ -102,37 +76,6 @@ describe('demande de livraison et Yobou Colis', () => {
     ok(await appeler('POST', `/requests/${demande}/actions`, client, { action: 'proposer', message: 'x' }), 403);
     ok(await appeler('POST', `/requests/${demande}/actions`, livreur, { action: 'accepter' }));
     assert.equal((await appeler('GET', `/requests/${demande}`, client)).corps.historique.length, 3);
-  });
-
-  it('transmet à Yobou Colis et retrouve l’expédition au nouvel essai, sans doublon', async () => {
-    const url = `/requests/${demande}/transfer`;
-    ok(await appeler('POST', url, client, {}), 400);
-    ok(await appeler('POST', url, livreur, { consentement: true }), 403);
-    ok(await appeler('POST', url, client, { consentement: true }), 503);
-    const r = await appeler('POST', url, client, { consentement: true });
-    ok(r);
-    assert.deepEqual([r.corps.reference, r.corps.numeroSuivi, r.corps.urlSuivi], ['EXP-1', 'YB-123', 'https://suivi.example/suivi/abc']);
-    ok(await appeler('POST', url, client, { consentement: true }));
-    assert.equal(recus.length, 2);
-    assert.equal(recus[0].orderReference, recus[1].orderReference);
-    assert.match(recus[0].instructions, /^ENLÈVEMENT : Rue 10, Médina/);
-    assert.equal(recus[0].recipient.name, 'Fatou Diallo');
-  });
-
-  it('vérifie la signature du webhook et ignore rejeux et messages périmés', async () => {
-    const envoyer = (idEvt: string, status: string, occurredAt: string, secret = 'secret-webhook') => {
-      const corps = JSON.stringify({ id: idEvt, type: 'parcel.status_changed', occurredAt, status, trackingNumber: 'YB-123', reference: 'EXP-1', orderReference: recus[0].orderReference });
-      const t = Math.floor(Date.now() / 1000);
-      return m.app.inject({ method: 'POST', url: '/api/v1/webhooks/yobou', payload: corps, headers: {
-        'content-type': 'application/json', 'x-yobou-event': idEvt,
-        'x-yobou-signature': `t=${t},v1=${createHmac('sha256', secret).update(`${t}.${corps}`).digest('hex')}`,
-      } });
-    };
-    assert.equal((await envoyer('e1', 'DELIVERED', '2026-12-28T10:00:00.000Z', 'mauvais')).statusCode, 401);
-    assert.equal((await envoyer('e1', 'DELIVERED', '2026-12-28T10:00:00.000Z')).statusCode, 200);
-    assert.equal((await envoyer('e1', 'DELIVERED', '2026-12-28T10:00:00.000Z')).statusCode, 200);
-    assert.equal((await envoyer('e0', 'IN_TRANSIT', '2026-12-28T08:00:00.000Z')).statusCode, 200);
-    assert.equal((await appeler('GET', `/requests/${demande}`, client)).corps.transfert.etat, 'DELIVERED');
   });
 });
 

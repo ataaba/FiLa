@@ -7,7 +7,7 @@ Un service HTTP unique, découpé en modules, devant PostgreSQL/PostGIS et un st
 ```
 src/routes/       comptes, referentiels, annuaire, espace, livreurs, demandes,
                   social, medias, offres, terrain, admin, echanges, integrations
-src/integrations/ expediteur (SMTP, SMS), yobou
+src/integrations/ expediteur (SMTP, SMS)
 src/              auth, droits, fiches, notifications, offres, stockage, taches
 migrations/       schéma SQL, appliqué dans l'ordre par `npm run migrate`
 ```
@@ -25,12 +25,12 @@ messages toutes les 15 s, entretien quotidien.
 | Référentiels | `categories`, `zones` |
 | Fiches | `fiches`, `fiche_categories`, `fiche_zones`, `contacts`, `contenus`, `medias` |
 | Livreurs | `profils_livreur`, `livreur_zones` |
-| Relation client | `demandes`, `demande_evenements`, `regles_rdv`, `avis`, `favoris`, `transferts` |
+| Relation client | `demandes`, `demande_evenements`, `regles_rdv`, `avis`, `favoris` |
 | Modération | `signalements`, `recours`, `revendications`, `decisions` |
 | Terrain | `collectes`, `missions`, `utilisateur_zones` |
 | Offres | `offres`, `abonnements`, `promotions`, `prospects` |
 | Réglages | `parametres` : `fiches.confirmation_jours`, `annuaire.masquer_apres_jours`, `moderation.avis_a_priori` |
-| Exploitation | `notifications`, `modeles_messages`, `parametres`, `journal`, `evenements`, `recherches_vides`, `imports`, `webhook_evenements` |
+| Exploitation | `notifications`, `modeles_messages`, `parametres`, `journal`, `evenements`, `recherches_vides`, `imports` |
 
 ## Droits
 
@@ -62,12 +62,5 @@ validation. Une fiche fusionnée redirige vers la fiche conservée : le lien par
 
 - **SMS** : `POST SMS_URL` `{ to, message }` avec jeton porteur.
 - **Courriel** : SMTP.
-- **Yobou Colis** (contrat relevé dans son dépôt, `apps/api`) : FiLa a un compte **marchand** relié à une
-  fiche client. `POST /auth/login`, puis `POST /portal/shipments` en livraison à domicile, avec
-  `orderReference = FILA-<identifiant>` : un nouvel essai reçoit 409 et l'expédition existante, sans doublon.
-  Le retour se fait sur `POST /api/v1/webhooks/yobou`, signé `x-yobou-signature: t=…,v1=…`
-  (déclaration : `npm run yobou:webhook -- <URL publique>`).
-  **Limite** : l'expéditeur enregistré est toujours le compte FiLa ; l'adresse d'enlèvement et le contact
-  du demandeur figurent dans les consignes. Un expéditeur distinct demanderait une évolution de Yobou Colis.
 - **Géocodage** : service compatible Nominatim (`GEOCODE_URL`) ; respecter ses conditions d'usage.
 - **Stockage** : disque local (`src/stockage.ts`, trois fonctions à remplacer pour un service S3).

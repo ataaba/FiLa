@@ -72,7 +72,7 @@ export async function entretien({ db, config }: Contexte) {
 }
 
 /**
- * Alertes d'exploitation : erreurs serveur, messages non envoyés, transferts en échec.
+ * Alertes d'exploitation : erreurs serveur, messages non envoyés.
  * À appeler toutes les 5 minutes ; une même alerte n'est répétée qu'après une heure.
  */
 export function creerSurveillance({ db, config, expedier, compteurs }: Contexte, journal: (texte: string) => void) {
@@ -87,8 +87,6 @@ export function creerSurveillance({ db, config, expedier, compteurs }: Contexte,
       ['erreurs', nouvelles >= 10, `${nouvelles} erreurs serveur en 5 minutes`],
       ['messages', await compter(`SELECT count(*)::int AS n FROM notifications WHERE statut = 'echec' AND cree_le > now() - interval '1 hour'`) >= 5,
         'Des messages ne partent pas (vérifier le fournisseur)'],
-      ['transferts', await compter(`SELECT count(*)::int AS n FROM transferts WHERE statut = 'echec' AND maj_le > now() - interval '1 hour'`) >= 3,
-        'Plusieurs transferts vers Yobou Colis échouent'],
     ];
     for (const [cle, actif, texte] of constats) {
       if (!actif || Date.now() - (dernieres.get(cle) ?? 0) < 3600_000) continue;

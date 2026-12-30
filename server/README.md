@@ -39,7 +39,6 @@ Sans SMTP ni passerelle SMS, les codes et messages s'affichent dans la console.
 | `npm run typecheck` / `build` | vérification des types / compilation |
 | `npm run charge` | essai de charge de la recherche |
 | `npm run openapi` | rejoue les tests et écrit `docs/openapi.json` |
-| `npm run yobou:webhook -- <URL>` | déclare le webhook chez Yobou Colis |
 | `npm run seed -- --referentiel` | crée les 11 secteurs (utilisable en production) |
 | `npm run super-admin -- <contact>` | premier super administrateur |
 
