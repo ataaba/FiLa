@@ -4,11 +4,11 @@ import { useAuth } from '../auth/AuthContext';
 import type { Role } from '../types';
 
 /** Contrôle d'accès côté interface. La vérification réelle se fait sur le serveur à chaque requête. */
-export default function RequireRole({ roles, children }: { roles: Role[]; children: ReactNode }) {
-  const { user, aLeRole } = useAuth();
+export default function RequireRole({ roles, children }: { roles?: Role[]; children: ReactNode }) {
+  const { user } = useAuth();
   const location = useLocation();
-  if (!user) return <Navigate to="/connexion" state={{ de: location.pathname }} replace />;
-  if (!aLeRole(...roles)) {
+  if (!user) return <Navigate to="/connexion" state={{ de: location.pathname + location.search }} replace />;
+  if (roles && !roles.includes(user.role)) {
     return (
       <section className="carte">
         <h1>Accès refusé</h1>

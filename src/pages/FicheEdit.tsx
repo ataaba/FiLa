@@ -1,64 +1,71 @@
-import { useEffect, useState } from 'react';
-import { Navigate, useNavigate, useParams } from 'react-router-dom';
+import { useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { creerFiche, getFichePrivee, mesOrganisations, modifierFiche } from '../api/client';
 import { useAuth } from '../auth/AuthContext';
-import FicheForm, { formVide } from '../components/FicheForm';
-import Message from '../components/Message';
-import { getFiche, HorsLigneError, sauverFiche } from '../api/client';
-import { messageErreur } from '../lib/format';
+import Etat from '../components/Etat';
+import FicheForm from '../components/FicheForm';
+import Message, { Retour } from '../components/Message';
+import { versBrouillon } from '../lib/format';
+import { useAction, useCharge } from '../lib/requetes';
 import type { Fiche, FicheDraft } from '../types';
 
-const versBrouillon = (f: Fiche): FicheDraft => ({
-  nom: f.nom, categorieIds: f.categorieIds, description: f.description, zoneId: f.zoneId, repere: f.repere,
-  gps: f.gps, contacts: f.contacts, horaires: f.horaires, photos: f.photos,
-});
-
-/** Création ou modification d'une fiche par son prestataire. */
 export default function FicheEdit() {
   const { id } = useParams();
-  const { user } = useAuth();
+  return id ? <Modifier key={id} id={id} /> : <Creer />;
+}
+
+const message = (f: Fiche) => (f.statut === 'publiee' ? 'Modifications enregistrées. Votre fiche reste en ligne.'
+  : f.statut === 'soumise' ? 'Votre fiche est envoyée pour validation. Elle sera publiée après contrôle.' : 'Brouillon enregistré.');
+
+function Creer() {
   const navigate = useNavigate();
-  const [initial, setInitial] = useState<FicheDraft | undefined>(id ? undefined : formVide);
-  const [chargement, setChargement] = useState(!!id);
-  const [envoi, setEnvoi] = useState(false);
-  const [erreur, setErreur] = useState<string | null>(null);
-  const [succes, setSucces] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!id) return;
-    getFiche(id).then((f) => { if (f) setInitial(versBrouillon(f)); else setErreur('Fiche introuvable.'); })
-      .catch((e) => setErreur(messageErreur(e)))
-      .finally(() => setChargement(false));
-  }, [id]);
-
-  if (!user || user.role !== 'prestataire') return <Navigate to="/connexion" replace />;
-
-  const enregistrer = async (valeurs: FicheDraft, soumettre: boolean) => {
-    setEnvoi(true); setErreur(null); setSucces(null);
-    try {
-      await sauverFiche(user, id ?? null, valeurs, soumettre);
-      if (soumettre) {
-        setSucces('Votre fiche est envoyée pour validation. Elle sera publiée après contrôle.');
-        setTimeout(() => navigate('/espace'), 1200);
-      } else {
-        setSucces('Brouillon enregistré.');
-      }
-    } catch (e) {
-      setErreur(e instanceof HorsLigneError ? 'Pas de connexion. Votre brouillon n’a pas été envoyé ; réessayez en ligne.' : messageErreur(e));
-    } finally {
-      setEnvoi(false);
-    }
+  const { rafraichir } = useAuth();
+  const organisations = useCharge(mesOrganisations, []);
+  const gerees = organisations.data?.filter((o) => o.droit !== 'collaborateur') ?? [];
+  const [organisationId, setOrganisationId] = useState('');
+  const action = useAction();
+  const enregistrer = (v: FicheDraft, soumettre: boolean) => {
+    void action.lancer(() => creerFiche(v, soumettre, organisationId || undefined), undefined, (f) => {
+      void rafraichir();
+      navigate(`/espace/fiches/${f.id}/gerer`, { replace: true, state: { message: message(f) } });
+    });
   };
-
   return (
     <section>
-      <h1>{id ? 'Modifier ma fiche' : 'Créer ma fiche'}</h1>
-      <p className="petit">Une modification sensible (nom, téléphone) repasse en validation.</p>
-      {erreur && <Message type="erreur">{erreur}</Message>}
-      {succes && <Message type="succes">{succes}</Message>}
-      {chargement || !initial ? <p>Chargement…</p> : (
-        <FicheForm mode="prestataire" initial={initial} envoiEnCours={envoi}
-          onSubmit={(v, soumettre) => enregistrer(v, soumettre)} />
+      <h1>Créer ma fiche</h1>
+      <p className="petit">Votre établissement est peut-être déjà recensé : <Link to="/annuaire">cherchez-le</Link> avant de créer une fiche.</p>
+      {gerees.length > 0 && (
+        <label>Gérer cette fiche
+          <select value={organisationId} onChange={(e) => setOrganisationId(e.target.value)}>
+            <option value="">Seul</option>
+            {gerees.map((o) => <option key={o.id} value={o.id}>Avec l’équipe {o.nom}</option>)}
+          </select>
+        </label>
       )}
+      <FicheForm mode="prestataire" envoiEnCours={action.occupe} onSubmit={enregistrer} />
+      <Retour info={action.info} />
+    </section>
+  );
+}
+
+function Modifier({ id }: { id: string }) {
+  const navigate = useNavigate();
+  const charge = useCharge(() => getFichePrivee(id), [id]);
+  const action = useAction();
+  return (
+    <section>
+      <h1>Modifier ma fiche</h1>
+      <Etat charge={charge}>
+        {(f) => (f.statut === 'suspendue' || f.statut === 'archivee' ? <Message>Cette fiche ne peut plus être modifiée.</Message> : (
+          <>
+            {f.statut === 'a_corriger' && f.motifDecision && <Message>Correction demandée : {f.motifDecision}</Message>}
+            <FicheForm key={f.version} mode="prestataire" statut={f.statut} initial={versBrouillon(f)} envoiEnCours={action.occupe}
+              onSubmit={(v, soumettre) => action.lancer(() => modifierFiche(id, v, soumettre, f.version), undefined,
+                (r) => navigate(`/espace/fiches/${id}/gerer`, { replace: true, state: { message: message(r) } }))} />
+          </>
+        ))}
+      </Etat>
+      <Retour info={action.info} />
     </section>
   );
 }
