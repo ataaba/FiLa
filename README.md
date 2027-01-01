@@ -1,56 +1,47 @@
-# FiLa : frontend (lot 1, MVP)
+# FiLa : interface
 
-Application web responsive et installable (PWA) de l'annuaire FiLa, conforme au
-cahier des charges v1.1 (lot 1). Réalisée par l'équipe ATAABA Expertise.
+Application web responsive et installable (PWA) de l'annuaire FiLa, reliée à l'API du dossier
+`server/`. Réalisée par l'équipe ATAABA Expertise.
 
 ## Lancer le projet
 
+1. Démarrer l'API : voir [server/README.md](server/README.md) (Node 22 et Docker).
+2. Démarrer l'interface :
+
 ```bash
 npm install
-npm run dev        # développement
-npm run build      # build de production (dist/)
-npm run preview    # tester le build
+npm run dev        # développement, http://localhost:5173
+npm run build      # version de production (dist/)
+npm run preview    # essayer la version de production
 ```
 
-Compte de démonstration : cliquer sur « Connexion » puis un des comptes
-démo (prestataire, agent, administrateur). Code de test : `123456`.
+En local, `/api` est redirigé vers `http://127.0.0.1:3333` (`vite.config.ts`). En production, si l'API
+est à une autre adresse, renseigner `VITE_API_URL` (voir `.env.example`).
+
+Les comptes de démonstration sont dans `server/README.md`. Pour s'en servir : « Mot de passe oublié, ou
+code reçu », puis « Recevoir un code ».
 
 ## Organisation
 
 ```
 src/
-  api/client.ts        Couche d'accès aux données (fictive pour l'instant)
-  data/seed.ts         Données de démonstration fictives
-  auth/AuthContext.tsx Session (identifiant stocké localement)
-  lib/offline.ts       Brouillons de collecte hors ligne
-  lib/format.ts        Liens tel:, WhatsApp, itinéraire, horaires, libellés
-  components/          Mise en page, garde par rôle, formulaire de fiche…
-  pages/               Accueil, annuaire, fiche, connexion, espace, admin…
-public/
-  sw.js                Service worker (cache des pages publiques)
-  manifest.webmanifest Manifeste PWA
+  api/http.ts          Appels HTTP, jeton de session, erreurs
+  api/client.ts        Routes publiques et espaces connectés
+  api/admin.ts         Routes du back-office
+  types.ts             Types des réponses de l'API
+  auth/                Session
+  lib/droits.ts        Rôles et permissions (affichage seulement : le serveur contrôle)
+  lib/offline.ts       Collectes gardées sur l'appareil
+  lib/referentiels.tsx Catégories et zones, gardées pour le hors ligne
+  components/          Éléments partagés
+  pages/               Écrans ; gestion/ : une fiche ; admin/ : back-office
+public/sw.js           Service worker
 ```
 
-## Passer au vrai backend
+## À savoir
 
-Toutes les pages passent par `src/api/client.ts`. Pour brancher l'API REST
-(section 8 du cahier des charges), remplacer le corps de chaque fonction
-par un appel `fetch` vers l'API versionnée. Les signatures ne changent pas.
-
-## Choix retenus (à valider)
-
-- Stack : React, TypeScript, Vite, React Router. Pas de framework CSS (poids
-  minimal pour smartphone d'entrée de gamme). Bundle JS d'environ 93 Ko gzip.
-- Hors ligne : limité à la collecte terrain de l'agent (cahier des charges 6.5).
-  Les modifications des prestataires exigent la connexion.
-- Synchronisation : les brouillons sont renvoyés à la reconnexion. Résolution
-  des conflits détaillée reportée (lot 2).
-- Droits : contrôle d'interface uniquement. Le contrôle réel doit être fait par
-  le serveur à chaque requête.
-
-## Restes à faire (hors périmètre de cette première version)
-
-- Téléversement des photos (limite proposée : 5 par fiche) et compression.
-- Revendication d'une fiche (fonction présente, interface à ajouter).
-- Carte (facultative au lot 1).
-- Journal détaillé des décisions et recette sur appareil d'entrée de gamme.
+- Hors ligne : l'annuaire et les fiches déjà consultés, et la collecte terrain. Une collecte soumise part
+  à la reconnexion ; un brouillon attend l'agent. Les réponses liées à un compte ne sont jamais mises en cache.
+- Les écrans peu utilisés sont chargés à la demande. Le recensement reste dans le fichier principal pour
+  s'ouvrir sans réseau.
+- Une fiche publiée reste en ligne quand son responsable la modifie.

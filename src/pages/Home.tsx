@@ -1,12 +1,10 @@
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import Icon, { type NomIcone } from '../components/Icon';
+import { iconeSecteur } from '../lib/icones';
+import { useReferentiels } from '../lib/referentiels';
 
-const CATEGORIES: { id: string; libelle: string; icone: NomIcone; teinte: string }[] = [
-  { id: 'c-alim', libelle: 'Alimentation', icone: 'store', teinte: 'or' },
-  { id: 'c-art', libelle: 'Artisanat', icone: 'tool', teinte: 'vert' },
-  { id: 'c-sante', libelle: 'Santé', icone: 'heart', teinte: 'corail' },
-];
+const TEINTES = ['or', 'vert', 'corail'];
 
 const ETAPES = [
   { icone: 'search' as NomIcone, titre: 'Cherchez', texte: 'Par activité ou par quartier. Pas besoin de GPS.' },
@@ -16,6 +14,8 @@ const ETAPES = [
 
 export default function Home() {
   const [q, setQ] = useState('');
+  const { categories } = useReferentiels();
+  const secteurs = categories.filter((c) => c.actif && !c.parentId);
   const navigate = useNavigate();
   const chercher = (e: FormEvent) => {
     e.preventDefault();
@@ -42,14 +42,22 @@ export default function Home() {
       <section className="section">
         <h2 className="titre-section">Parcourir par activité</h2>
         <div className="grille-categories">
-          {CATEGORIES.map((c, i) => (
-            <Link key={c.id} to={`/annuaire?categorie=${c.id}`} className={`tuile tuile-${c.teinte}`} style={{ animationDelay: `${i * 90}ms` }}>
-              <span className="tuile-icone"><Icon nom={c.icone} size={26} /></span>
-              <span className="tuile-libelle">{c.libelle}</span>
+          {secteurs.map((c, i) => (
+            <Link key={c.id} to={`/annuaire?categorie=${c.id}`} className={`tuile tuile-${TEINTES[i % 3]}`} style={{ animationDelay: `${Math.min(i, 8) * 60}ms` }}>
+              <span className="tuile-icone"><Icon nom={iconeSecteur(c.nom)} size={26} /></span>
+              <span className="tuile-libelle">{c.nom}</span>
               <Icon nom="arrow" size={18} className="tuile-fleche" />
             </Link>
           ))}
         </div>
+      </section>
+
+      <section className="section pro">
+        <div className="pro-texte">
+          <h2>Un colis à faire livrer ?</h2>
+          <p>Trouvez un livreur selon le trajet, le véhicule et sa disponibilité.</p>
+        </div>
+        <Link className="btn-principal" to="/livreurs">Trouver un livreur <Icon nom="truck" size={18} /></Link>
       </section>
 
       <section className="section">
@@ -72,7 +80,7 @@ export default function Home() {
           <h2>Vous êtes un professionnel ?</h2>
           <p>Créez ou revendiquez votre fiche gratuitement pour apparaître dans l’annuaire.</p>
         </div>
-        <Link className="btn-principal" to="/connexion">Accéder à mon espace <Icon nom="arrow" size={18} /></Link>
+        <Link className="btn-principal" to="/espace">Accéder à mon espace <Icon nom="arrow" size={18} /></Link>
       </section>
     </div>
   );

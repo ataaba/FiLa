@@ -1,70 +1,68 @@
-import type { Collecte, FicheDraft } from '../types';
+import { envoyerCollecte } from '../api/client';
+import { HorsLigneError } from '../api/http';
+import type { FicheDraft } from '../types';
+import { messageErreur, nouvelleCle } from './format';
 
 /*
- * Brouillons de collecte stockés sur l'appareil (cahier des charges, 6.5).
- * Un brouillon créé sans réseau reste ici jusqu'à sa synchronisation.
+ * Collectes gardées sur l'appareil (cahier des charges, 6.5).
+ * - brouillon : l'agent n'a pas fini ; jamais envoyé sans son accord ;
+ * - a_envoyer : soumise sans réseau ; part à la reconnexion ;
+ * - refusee : le serveur a répondu non ; à corriger par l'agent.
  */
+const CLE = 'fila.collectes.v2';
 
-const CLE = 'fila.collectes.locales';
-
-export interface BrouillonLocal {
+export type StatutLocal = 'brouillon' | 'a_envoyer' | 'refusee';
+export interface CollecteLocale {
+  /** Sert aussi de clé d'envoi : un nouvel essai ne crée pas de doublon. */
   id: string;
   agentId: string;
-  brouillon: FicheDraft;
-  consentement: { date: string; agentId: string };
-  statut: 'local' | 'envoye' | 'erreur';
-  cree: string;
+  fiche: FicheDraft;
+  consentementDate: string;
+  statut: StatutLocal;
+  erreur?: string;
+  maj: string;
 }
 
-export function lireBrouillons(agentId: string): BrouillonLocal[] {
+function toutes(): CollecteLocale[] {
   try {
-    const tous: BrouillonLocal[] = JSON.parse(localStorage.getItem(CLE) ?? '[]');
-    return tous.filter((b) => b.agentId === agentId);
+    return JSON.parse(localStorage.getItem(CLE) ?? '[]') as CollecteLocale[];
   } catch {
     return [];
   }
 }
+const ecrire = (liste: CollecteLocale[]) => localStorage.setItem(CLE, JSON.stringify(liste));
 
-function tousBrouillons(): BrouillonLocal[] {
-  try {
-    return JSON.parse(localStorage.getItem(CLE) ?? '[]');
-  } catch {
-    return [];
-  }
+export const lireLocales = (agentId: string) => toutes().filter((c) => c.agentId === agentId);
+export const lireLocale = (agentId: string, id: string) => lireLocales(agentId).find((c) => c.id === id);
+export const supprimerLocale = (id: string) => ecrire(toutes().filter((c) => c.id !== id));
+export const nouvelIdLocal = () => `loc-${nouvelleCle()}`;
+
+export function enregistrerLocale(c: Omit<CollecteLocale, 'maj'>) {
+  ecrire([...toutes().filter((x) => x.id !== c.id), { ...c, maj: new Date().toISOString() }]);
 }
 
-function ecrire(liste: BrouillonLocal[]) {
-  localStorage.setItem(CLE, JSON.stringify(liste));
-}
+let enCours: Promise<{ envoyees: number; refusees: number; reste: number }> | null = null;
 
-export function enregistrerLocal(agentId: string, brouillon: FicheDraft, consentement: BrouillonLocal['consentement']): BrouillonLocal {
-  const nouveau: BrouillonLocal = {
-    id: `loc-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-    agentId, brouillon, consentement, statut: 'local', cree: new Date().toISOString(),
-  };
-  ecrire([...tousBrouillons(), nouveau]);
-  return nouveau;
-}
-
-export function supprimerLocal(id: string) {
-  ecrire(tousBrouillons().filter((b) => b.id !== id));
-}
-
-/** Envoie les brouillons en attente. `envoyer` renvoie la collecte créée côté serveur. */
-export async function synchroniser(
-  agentId: string,
-  envoyer: (b: BrouillonLocal) => Promise<Collecte>,
-): Promise<{ envoyes: number; echecs: number }> {
-  let envoyes = 0;
-  let echecs = 0;
-  for (const b of tousBrouillons().filter((x) => x.agentId === agentId && x.statut === 'local')) {
-    try {
-      await envoyer(b);
-      supprimerLocal(b.id);
-      envoyes++;
-    } catch {
-      echecs++;
+/** Envoie les collectes soumises. Les brouillons ne partent pas. Un seul envoi à la fois. */
+export function synchroniser(agentId: string) {
+  enCours ??= (async () => {
+    let envoyees = 0;
+    let refusees = 0;
+    for (const c of lireLocales(agentId).filter((x) => x.statut === 'a_envoyer')) {
+      try {
+        await envoyerCollecte({ cleClient: c.id, consentementDate: c.consentementDate, fiche: c.fiche });
+        supprimerLocale(c.id);
+        envoyees++;
+      } catch (e) {
+        if (e instanceof HorsLigneError) break;
+        // Une panne passagère ou une session expirée ne doit pas demander de correction.
+        const statut = (e as { statut?: number }).statut ?? 500;
+        if (statut >= 500 || statut === 401 || statut === 429) break;
+        enregistrerLocale({ ...c, statut: 'refusee', erreur: messageErreur(e) });
+        refusees++;
+      }
     }
-  }
-  return { envoyes, echecs };
+    return { envoyees, refusees, reste: lireLocales(agentId).filter((x) => x.statut === 'a_envoyer').length };
+  })().finally(() => { enCours = null; });
+  return enCours;
 }

@@ -1,243 +1,156 @@
-import { categories as seedCategories, collectes as seedCollectes, fiches as seedFiches, signalements as seedSignalements, utilisateurs, zones as seedZones } from '../data/seed';
-import type { Categorie, Collecte, DecisionValidation, Fiche, FicheDraft, Signalement, StatutFiche, Utilisateur, Zone } from '../types';
-
 /*
- * Couche d'accès aux données du frontend.
- * Version actuelle : implémentation en mémoire (données fictives).
- * Le contrat suit l'API REST/JSON prévue au cahier des charges (section 8) :
- * pour brancher le backend, remplacer le corps de chaque fonction par un appel fetch
- * sans toucher aux pages.
+ * Fonctions d'accès à l'API utilisées par les pages (hors back-office : voir admin.ts).
+ * Toutes rendent une promesse, rejetée avec HorsLigneError ou ErreurApi.
  */
+import type {
+  Abonnement, ActionDemande, Avis, Categorie, Collecte, Confirmation, Contenu, Creneau, Demande, DemandeDetail, Disponibilite,
+  DocumentLegal, DroitOrganisation, Fermeture, Fiche, FicheDraft, FicheExistante, FicheLivreur, Media, Mission, Notification, Offre,
+  Organisation, Page, Paiement, Preferences, ProfilLivreur, RegleRdv, ResultatCollecte, ResultatRecherche, Session, StatsFiche,
+  StatutModeration, TypeContenu, TypeDemande, UsageMedia, Utilisateur, Zone,
+} from '../types';
+import { ErreurApi, lire, lireJeton, lirePublic, modifier, poster, remplacer, supprimer, telecharger, televerser } from './http';
 
-export class HorsLigneError extends Error {
-  constructor() {
-    super('Pas de connexion. Vos données sont conservées sur l’appareil.');
-  }
-}
+type Ok = { ok: boolean };
 
-const delai = <T>(valeur: T, ms = 150): Promise<T> =>
-  new Promise((resolve) => setTimeout(() => resolve(structuredClone(valeur)), ms));
+/* ---------- Compte ---------- */
 
-let categories: Categorie[] = structuredClone(seedCategories);
-let zones: Zone[] = structuredClone(seedZones);
-let fiches: Fiche[] = structuredClone(seedFiches);
-let collectes: Collecte[] = structuredClone(seedCollectes);
-let signalements: Signalement[] = structuredClone(seedSignalements);
-const decisions: DecisionValidation[] = [];
-let compteur = 100;
-const nouvelId = (prefixe: string) => `${prefixe}-${++compteur}`;
-const maintenant = () => new Date().toISOString().slice(0, 10);
+export const sInscrire = (p: { contact: string; motDePasse: string; nom: string }) =>
+  poster<Session & { confirmation: Confirmation }>('/auth/register', p);
+export const seConnecter = (p: { contact: string; motDePasse: string; totp?: string }) => poster<Session>('/auth/login', p);
+export const demanderCode = (contact: string) => poster<{ envoye: boolean }>('/auth/request-code', { contact });
+export const verifierCode = (p: { contact: string; code: string; totp?: string; motDePasse?: string; nom?: string }) =>
+  poster<Session>('/auth/verify', p);
+export const moi = () => lire<Utilisateur>('/auth/me');
+export const seDeconnecter = () => poster<Ok>('/auth/logout');
+export const changerMotDePasse = (nouveau: string, actuel?: string) => remplacer<Ok>('/me/password', { nouveau, actuel });
+/** Sans argument, rend les réglages actuels sans rien changer. */
+export const majProfil = (p: { nom?: string; preferences?: Partial<Preferences> } = {}) =>
+  modifier<{ nom: string; preferences: Preferences }>('/me', p);
+export const demanderContactSecours = (contact: string) => poster<{ envoye: boolean }>('/me/recovery-contact/request', { contact });
+export const confirmerContactSecours = (contact: string, code: string) => poster<Ok>('/me/recovery-contact/confirm', { contact, code });
+export const preparerTotp = () => poster<{ secret: string; uri: string }>('/auth/totp/setup');
+export const confirmerTotp = (code: string) => poster<Ok>('/auth/totp/confirm', { code });
+export const exporterMesDonnees = () => telecharger('/me/export', 'mes-donnees-fila.json');
+export const supprimerMonCompte = () => supprimer<Ok>('/me');
 
-function exigeReseau() {
-  if (typeof navigator !== 'undefined' && !navigator.onLine) throw new HorsLigneError();
-}
+/* ---------- Référentiels et textes ---------- */
 
-// ---------- Authentification (code de confirmation fictif : 123456) ----------
+export const listerCategories = () => lirePublic<Categorie[]>('/categories');
+export const listerZones = () => lirePublic<Zone[]>('/locations');
+export const lireDocument = (nom: string) => lirePublic<DocumentLegal>(`/legal/${encodeURIComponent(nom)}`);
 
-export const CODE_DEMO = '123456';
-
-export function demanderCode(contact: string): Promise<{ envoye: boolean }> {
-  exigeReseau();
-  return delai({ envoye: contact.trim().length > 0 });
-}
-
-export function verifierCode(contact: string, code: string): Promise<Utilisateur | null> {
-  exigeReseau();
-  const u = utilisateurs.find((x) => x.contact === contact.trim());
-  return delai(code === CODE_DEMO && u ? u : null);
-}
-
-export function connecterParRole(role: Utilisateur['role']): Promise<Utilisateur> {
-  return delai(utilisateurs.find((u) => u.role === role)!);
-}
-
-// ---------- Référentiels ----------
-
-export const listerCategories = () => delai(categories);
-export const listerZones = () => delai(zones);
-
-export function sauverCategorie(c: Partial<Categorie> & { nom: string }): Promise<Categorie> {
-  if (c.id) {
-    categories = categories.map((x) => (x.id === c.id ? { ...x, ...c } : x));
-    return delai(categories.find((x) => x.id === c.id)!);
-  }
-  const nouvelle: Categorie = { id: nouvelId('c'), parentId: null, actif: true, ordre: categories.length + 1, ...c };
-  categories = [...categories, nouvelle];
-  return delai(nouvelle);
-}
-
-// ---------- Annuaire public ----------
+/* ---------- Annuaire public ---------- */
 
 export interface Recherche {
-  q?: string;
-  categorieId?: string;
-  zoneId?: string;
-  ouvert?: boolean;
-  verifiee?: boolean;
-  page?: number;
-  parPage?: number;
+  q?: string; categorieId?: string; zoneId?: string; ouvert?: boolean; verifiee?: boolean; disponible?: boolean; domicile?: boolean;
+  service?: string; noteMin?: number; lat?: number; lng?: number; rayonKm?: number; page?: number; parPage?: number;
 }
+export const rechercher = (p: Recherche) => lirePublic<ResultatRecherche>('/search', { ...p });
 
-export interface ResultatRecherche {
-  items: Fiche[];
-  total: number;
-  page: number;
-  parPage: number;
-}
-
-export function rechercher(p: Recherche): Promise<ResultatRecherche> {
-  exigeReseau();
-  const q = (p.q ?? '').trim().toLowerCase();
-  const parPage = p.parPage ?? 10;
-  const page = Math.max(1, p.page ?? 1);
-  const zonesCorrespondantes = p.zoneId ? zonesDescendantes(p.zoneId) : null;
-
-  let res = fiches.filter((f) => f.statut === 'publiee');
-  if (q) {
-    res = res.filter((f) => {
-      const zone = zones.find((z) => z.id === f.zoneId);
-      const texte = [f.nom, f.description, zone?.nom, ...(zone?.variantes ?? [])].join(' ').toLowerCase();
-      return q.split(/\s+/).every((mot) => texte.includes(mot));
-    });
+/** Fiche publiée ; à défaut, version privée si le compte connecté la gère. */
+export async function getFiche(id: string): Promise<Fiche> {
+  try {
+    return await lirePublic<Fiche>(`/listings/${id}`);
+  } catch (e) {
+    if (e instanceof ErreurApi && e.statut === 404 && lireJeton()) return getFichePrivee(id);
+    throw e;
   }
-  if (p.categorieId) res = res.filter((f) => f.categorieIds.includes(p.categorieId!));
-  if (zonesCorrespondantes) res = res.filter((f) => zonesCorrespondantes.includes(f.zoneId));
-  if (p.ouvert) res = res.filter((f) => estOuvert(f, new Date()));
-  if (p.verifiee) res = res.filter((f) => f.verifiee);
-
-  // Classement : pertinence (nom) puis fiches vérifiées.
-  res.sort((a, b) => Number(b.verifiee) - Number(a.verifiee) || a.nom.localeCompare(b.nom));
-  const debut = (page - 1) * parPage;
-  return delai({ items: res.slice(debut, debut + parPage), total: res.length, page, parPage });
 }
+/** Avec les contacts non publics, l'adresse masquée et la version : à utiliser avant une modification. */
+export const getFichePrivee = (id: string) => lire<Fiche>(`/listings/${id}`);
+export const contenusPublics = (id: string) => lirePublic<Contenu[]>(`/listings/${id}/content`);
+export const avisPublics = (id: string, page = 1) => lirePublic<Avis[]>(`/listings/${id}/reviews`, { page, parPage: 10 });
+export const profilLivreur = (id: string) =>
+  lirePublic<ProfilLivreur>(`/listings/${id}/courier`).catch((e) => {
+    if (e instanceof ErreurApi && e.statut === 404) return null;
+    throw e;
+  });
+export type Clic = 'clic_appel' | 'clic_whatsapp' | 'clic_itineraire' | 'clic_partage';
+/** Mesure sans incidence pour le visiteur : un échec est ignoré. */
+export const compterClic = (id: string, type: Clic) => void poster(`/listings/${id}/events`, { type }).catch(() => undefined);
+export const signaler = (ficheId: string, motif: string, avisId?: string) =>
+  poster<{ id: string }>(`/listings/${ficheId}/reports`, { motif, avisId });
+export const revendiquerFiche = (ficheId: string, message: string) => poster<{ id: string }>(`/listings/${ficheId}/claim`, { message });
 
-function zonesDescendantes(id: string): string[] {
-  const enfants = zones.filter((z) => z.parentId === id).map((z) => z.id);
-  return [id, ...enfants.flatMap(zonesDescendantes)];
+export interface RechercheLivreur {
+  zoneDepartId?: string; zoneArriveeId?: string; vehicule?: string; capaciteMinKg?: number; service?: string; portee?: string;
+  disponible?: boolean; verifie?: boolean; noteMin?: number; page?: number; parPage?: number;
 }
+export const rechercherLivreurs = (p: RechercheLivreur) => lirePublic<Page<FicheLivreur>>('/couriers', { ...p });
 
-export function estOuvert(f: Fiche, date: Date): boolean {
-  const jour = (date.getDay() + 6) % 7; // 0 = lundi
-  const h = f.horaires.find((x) => x.jour === jour);
-  if (!h || h.ferme || !h.ouverture || !h.fermeture) return false;
-  const min = date.getHours() * 60 + date.getMinutes();
-  const [oh, om] = h.ouverture.split(':').map(Number);
-  const [fh, fm] = h.fermeture.split(':').map(Number);
-  return min >= oh * 60 + om && min < fh * 60 + fm;
-}
+/* ---------- Favoris, avis, notifications ---------- */
 
-export function getFiche(id: string): Promise<Fiche | null> {
-  exigeReseau();
-  return delai(fiches.find((f) => f.id === id) ?? null);
-}
+export const mesFavoris = () => lire<Fiche[]>('/favorites');
+export const ajouterFavori = (id: string) => remplacer<Ok>(`/favorites/${id}`);
+export const retirerFavori = (id: string) => supprimer<Ok>(`/favorites/${id}`);
+export const donnerAvis = (p: { ficheId: string; note: number; commentaire: string }) =>
+  poster<{ id: string; statut: StatutModeration }>('/reviews', p);
+export const repondreAvis = (id: string, reponse: string) => remplacer<Ok>(`/reviews/${id}/response`, { reponse });
+export const contester = (cibleType: 'fiche' | 'avis' | 'contenu' | 'media', cibleId: string, message: string) =>
+  poster<{ id: string }>('/appeals', { cibleType, cibleId, message });
+export const mesNotifications = () => lire<Notification[]>('/notifications');
+/** Émis après lecture, pour que la cloche se remette à jour. */
+export const NOTIFICATIONS_LUES = 'fila:notifications-lues';
+export const marquerLue = (id: string) => poster<Ok>(`/notifications/${id}/read`);
 
-export function signalerFiche(ficheId: string, motif: string): Promise<Signalement> {
-  exigeReseau();
-  const s: Signalement = { id: nouvelId('s'), ficheId, motif, statut: 'ouvert', date: maintenant() };
-  signalements = [...signalements, s];
-  return delai(s);
-}
+/* ---------- Demandes : devis, rendez-vous, livraisons ---------- */
 
-// ---------- Espace prestataire et agent ----------
+export const creneauxLibres = (ficheId: string, date: string) => lirePublic<Creneau[]>(`/listings/${ficheId}/slots`, { date });
+export const creerDemande = (p: { type: TypeDemande; ficheId: string; cleClient: string; moyenContact: string } & Record<string, unknown>) =>
+  poster<{ id: string }>('/requests', p);
+export const demandesEnvoyees = () => lire<Demande[]>('/requests');
+export const demandesRecues = () => lire<Demande[]>('/requests/received');
+export const getDemande = (id: string) => lire<DemandeDetail>(`/requests/${id}`);
+export const agirSurDemande = (id: string, p: { action: ActionDemande; message?: string; debut?: string; montantFcfa?: number }) =>
+  poster<{ id: string }>(`/requests/${id}/actions`, p);
+export const joindre = (demandeId: string, fichier: File) => televerser<{ id: string }>(`/requests/${demandeId}/attachments`, fichier);
 
-export function mesFiches(u: Utilisateur): Promise<Fiche[]> {
-  const liste = fiches.filter((f) =>
-    u.role === 'prestataire' ? f.responsableId === u.id : f.creeeParAgentId === u.id,
-  );
-  return delai(liste);
-}
+/* ---------- Espace professionnel ---------- */
 
-/** Crée ou met à jour une fiche. Un prestataire ne peut modifier que ses fiches. */
-export function sauverFiche(u: Utilisateur, id: string | null, brouillon: FicheDraft, soumettre: boolean): Promise<Fiche> {
-  exigeReseau();
-  const existante = id ? fiches.find((f) => f.id === id) : undefined;
-  if (existante && u.role === 'prestataire' && existante.responsableId !== u.id) {
-    throw new Error('Accès refusé : cette fiche appartient à un autre responsable.');
-  }
-  // Une modification sensible repasse en validation.
-  const statut: StatutFiche = soumettre ? 'soumise' : 'brouillon';
-  if (existante) {
-    const maj: Fiche = { ...existante, ...brouillon, statut, dateMaj: maintenant() };
-    fiches = fiches.map((f) => (f.id === id ? maj : f));
-    return delai(maj);
-  }
-  const nouvelle: Fiche = {
-    ...brouillon, id: nouvelId('f'), statut, responsableId: u.role === 'prestataire' ? u.id : null,
-    verifiee: false, photos: brouillon.photos ?? [], creeeParAgentId: u.role === 'agent' ? u.id : undefined, dateMaj: maintenant(),
-  };
-  fiches = [...fiches, nouvelle];
-  return delai(nouvelle);
-}
+export const mesFiches = () => lire<Fiche[]>('/me/listings');
+export const creerFiche = (f: FicheDraft, soumettre: boolean, organisationId?: string) =>
+  poster<Fiche>('/listings', { ...f, soumettre, organisationId });
+export const modifierFiche = (id: string, f: FicheDraft, soumettre: boolean, version: number) =>
+  remplacer<Fiche>(`/listings/${id}`, { ...f, soumettre, version });
+export const confirmerFiche = (id: string) => poster<Fiche>(`/listings/${id}/confirm`);
+export const majEtat = (id: string, p: { disponibilite?: Disponibilite; fermeture?: Fermeture }) => modifier<Fiche>(`/listings/${id}/state`, p);
+export const retirerFiche = (id: string) => supprimer<Ok>(`/listings/${id}`);
+export const exporterMesFiches = (format: 'csv' | 'xlsx') => telecharger('/me/export/listings.csv', `mes-fiches.${format}`, { format });
 
-export function revendiquerFiche(ficheId: string): Promise<Fiche> {
-  exigeReseau();
-  fiches = fiches.map((f) => (f.id === ficheId ? { ...f, statut: 'soumise', responsableId: null, dateMaj: maintenant() } : f));
-  return delai(fiches.find((f) => f.id === ficheId)!);
-}
+export const mediasFiche = (id: string) => lire<Media[]>(`/me/listings/${id}/media`);
+export const ajouterMedia = (ficheId: string, usage: UsageMedia, fichier: File) =>
+  televerser<{ id: string; statut: StatutModeration; url: string }>(`/listings/${ficheId}/media`, fichier, { usage, droitsConfirmes: 1 });
+export const supprimerMedia = (id: string) => supprimer<Ok>(`/media/${id}`);
 
-// ---------- Collecte terrain (agent) ----------
+export const contenusFiche = (id: string) => lire<Contenu[]>(`/me/listings/${id}/content`);
+export interface ContenuSaisi { type: TypeContenu; titre: string; description: string; prixFcfa?: number; debut?: string; fin?: string }
+export const ajouterContenu = (ficheId: string, c: ContenuSaisi) => poster<{ id: string }>(`/listings/${ficheId}/content`, c);
+export const supprimerContenu = (id: string) => supprimer<Ok>(`/content/${id}`);
 
-export function envoyerCollecte(agentId: string, brouillon: FicheDraft, consentement: Collecte['consentement']): Promise<Collecte> {
-  exigeReseau();
-  if (!consentement) throw new Error('Consentement requis avant la soumission.');
-  const fiche = creerFicheCollectee(agentId, brouillon);
-  const c: Collecte = { id: nouvelId('col'), agentId, ficheId: fiche.id, brouillon, consentement, statut: 'recu', dateSync: maintenant() };
-  collectes = [...collectes, c];
-  return delai(c);
-}
+export const enregistrerRegles = (ficheId: string, regles: RegleRdv[]) => remplacer<Ok>(`/listings/${ficheId}/slot-rules`, { regles });
+export const enregistrerLivreur = (ficheId: string, p: ProfilLivreur) => remplacer<ProfilLivreur>(`/listings/${ficheId}/courier`, p);
+export const statsFiche = (id: string, jours: number) => lire<StatsFiche>(`/listings/${id}/stats`, { jours });
 
-// Crée la fiche soumise à validation (un agent ne publie jamais).
-function creerFicheCollectee(agentId: string, brouillon: FicheDraft): Fiche {
-  const f: Fiche = {
-    ...brouillon, id: nouvelId('f'), statut: 'soumise', responsableId: null, verifiee: false,
-    creeeParAgentId: agentId, dateMaj: maintenant(),
-  };
-  fiches = [...fiches, f];
-  return f;
-}
+export const mesOrganisations = () => lire<Organisation[]>('/me/organisations');
+export const creerOrganisation = (nom: string) => poster<{ id: string }>('/organisations', { nom });
+export const majMembre = (organisationId: string, contact: string, droit: DroitOrganisation) =>
+  remplacer<Ok>(`/organisations/${organisationId}/members`, { contact, droit });
+export const retirerMembre = (organisationId: string, userId: string) => supprimer<Ok>(`/organisations/${organisationId}/members/${userId}`);
 
-export function mesCollectes(agentId: string): Promise<Collecte[]> {
-  return delai(collectes.filter((c) => c.agentId === agentId));
-}
+/* ---------- Offres et paiement ---------- */
 
-/** Fiches déjà présentes dans la zone, pour limiter les doublons. */
-export function fichesDansZone(zoneId: string): Promise<Fiche[]> {
-  const ids = zonesDescendantes(zoneId);
-  return delai(fiches.filter((f) => ids.includes(f.zoneId)));
-}
+export const listerOffres = () => lirePublic<Offre[]>('/offers');
+export const mesAbonnements = () => lire<Abonnement[]>('/me/subscriptions');
+export const payerOffre = (ficheId: string, offreId: string) =>
+  poster<{ reference: string; url: string }>('/me/subscriptions/checkout', { ficheId, offreId });
+export const lirePaiement = (reference: string) => lire<Paiement>(`/me/payments/${encodeURIComponent(reference)}`);
 
-// ---------- Validation et administration ----------
+/* ---------- Collecte terrain (agent) ---------- */
 
-export function listerSoumises(): Promise<Fiche[]> {
-  return delai(fiches.filter((f) => f.statut === 'soumise').sort((a, b) => a.dateMaj.localeCompare(b.dateMaj)));
-}
-
-export function listerSignalements(): Promise<Signalement[]> {
-  return delai(signalements);
-}
-
-export function traiterSignalement(id: string): Promise<void> {
-  signalements = signalements.map((s) => (s.id === id ? { ...s, statut: 'traite' } : s));
-  return delai(undefined);
-}
-
-export function decider(
-  adminId: string, ficheId: string, decision: DecisionValidation['decision'], motif?: string,
-): Promise<Fiche> {
-  exigeReseau();
-  if (decision !== 'publier' && !motif?.trim()) throw new Error('Un motif est obligatoire.');
-  const statut: StatutFiche = decision === 'publier' ? 'publiee' : decision === 'corriger' ? 'a_corriger' : 'archivee';
-  fiches = fiches.map((f) =>
-    f.id === ficheId
-      ? { ...f, statut, motifDecision: motif, verifiee: decision === 'publier' ? true : f.verifiee, dateConfirmation: decision === 'publier' ? maintenant() : f.dateConfirmation }
-      : f,
-  );
-  decisions.push({ id: nouvelId('d'), ficheId, adminId, decision, motif, date: maintenant() });
-  return delai(fiches.find((f) => f.id === ficheId)!);
-}
-
-export const historiqueFiche = (ficheId: string) => delai(decisions.filter((d) => d.ficheId === ficheId));
-
-export function tousLesUtilisateurs(): Promise<Utilisateur[]> {
-  return delai(utilisateurs);
-}
+/** `cleClient` identifie le brouillon : un nouvel essai après une coupure ne crée pas de doublon. */
+export const envoyerCollecte = (p: { cleClient: string; consentementDate: string; fiche: FicheDraft }) =>
+  poster<ResultatCollecte>('/collections', p);
+export const corrigerCollecte = (id: string, fiche: FicheDraft, version: number) => remplacer<Fiche>(`/collections/${id}`, { fiche, version });
+export const mesCollectes = () => lire<Collecte[]>('/collections');
+export const fichesDansZone = (zoneId: string) => lire<FicheExistante[]>('/collections/existing', { zoneId });
+export const listerMissions = () => lire<Mission[]>('/field/missions');
